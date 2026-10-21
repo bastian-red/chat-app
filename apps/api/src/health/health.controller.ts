@@ -20,9 +20,17 @@
  *
  * `@Public()`, because a probe that needed a credential is a probe a container
  * runtime cannot run. It reports dependency status and no data.
+ *
+ * `@SkipThrottle()`, the one route that gets it. A healthcheck probes on a fixed
+ * interval from a fixed address; left under a budget it eventually spends it,
+ * receives 429s, and the runtime restarts a healthy process. With no argument it
+ * skips only the throttler named `default`; the auth budget skips this route
+ * through its own `skipIf`, because the route has no `@Budget('auth')`. Before
+ * that existed, the probe was capped at 5/min.
  */
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Health, HealthCheck } from '@chat/shared';
 import type { Response } from 'express';
 
@@ -43,6 +51,7 @@ export class HealthController {
   ) {}
 
   @Public()
+  @SkipThrottle()
   @Get()
   async health(@Res() response: Response): Promise<void> {
     const checks = await Promise.all([

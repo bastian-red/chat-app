@@ -129,12 +129,14 @@ export TYPING_TTL_SECONDS="${INTEGRATION_TYPING_TTL_SECONDS:-2}"
 # keeps the production defaults in .env.example honest instead of weakening them
 # so a test can pass.
 export RATE_LIMIT_GLOBAL=100000
-# Below the global one, because apps/api/src/config/boot.ts refuses to start
-# otherwise: auth is the credential-stuffing surface and a budget at or above the
-# general one is not a limit. Raising both to the same number here would be the
-# lane weakening a check instead of the check doing its job, and it did exactly
-# that once.
-export RATE_LIMIT_AUTH=90000
+# The auth budget is NOT lifted: it runs at the documented 5/min, and
+# api.integration.test.ts spends it on purpose to prove both that it refuses the
+# sixth sign-in and that it limits nothing else. An earlier version lifted it to
+# 90,000, which hid an auth budget that in fact applied to every route. Every REST
+# call in that file carries its own random x-forwarded-for, so one test's budget
+# never leaks into the next. (apps/api/src/config/boot.ts still refuses to start
+# unless this is below RATE_LIMIT_GLOBAL.)
+export RATE_LIMIT_AUTH=5
 export SOCKET_EVENT_RATE_LIMIT=100000
 
 # The two gateway instances. 4101 is not decoration: see note 3 in the header.

@@ -21,6 +21,7 @@ import NextAuth from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 
 import { ApiError, apiFetch } from './lib/api';
+import { clientAddress } from './lib/client-address';
 
 /**
  * How a wrong password fails.
@@ -30,7 +31,10 @@ import { ApiError, apiFetch } from './lib/api';
  * "no such account" and "wrong password" are the same answer to anyone who is not
  * the account holder. Returning `null` produces exactly that.
  */
-async function verifyCredentials(raw: unknown): Promise<SessionUser | null> {
+async function verifyCredentials(
+  raw: unknown,
+  request: Request | undefined,
+): Promise<SessionUser | null> {
   const parsed = signInSchema.safeParse(raw);
   if (!parsed.success) return null;
 
@@ -42,7 +46,7 @@ async function verifyCredentials(raw: unknown): Promise<SessionUser | null> {
       { id: 'anonymous', email: parsed.data.email, name: 'anonymous' },
       '/auth/sign-in',
       sessionUserSchema,
-      { method: 'POST', body: parsed.data },
+      { method: 'POST', body: parsed.data, clientAddress: clientAddress(request) },
     );
   } catch (error) {
     // A 401 is a wrong password and is not worth a log line. Anything else is the
@@ -70,7 +74,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
       },
-      authorize: (raw) => verifyCredentials(raw),
+      authorize: (raw, request) => verifyCredentials(raw, request),
     }),
   ],
   callbacks: {

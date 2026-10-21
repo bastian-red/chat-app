@@ -47,6 +47,14 @@ interface RequestOptions {
    * server component is to cache it.
    */
   cache?: RequestCache;
+  /**
+   * The browser's address, forwarded as `x-forwarded-for`.
+   *
+   * Only sign-in sets it. That call comes from this server, not the browser, and
+   * the API counts its 5/min auth budget per address: without it every sign-in
+   * in the world shares this server's one address and one budget.
+   */
+  clientAddress?: string | null;
 }
 
 /**
@@ -66,6 +74,7 @@ export async function apiFetch<T>(
     headers: {
       // Minted here, per call. See the header.
       authorization: `Bearer ${mintServiceToken(user, authSecret())}`,
+      ...(options.clientAddress ? { 'x-forwarded-for': options.clientAddress } : {}),
       ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),

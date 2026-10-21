@@ -9,9 +9,16 @@
  *   applied per controller -- fails silently in the direction that matters,
  *   because a forgotten decorator is an open endpoint and nothing about the code
  *   looks wrong.
- * - **`ThrottlerGuard` is global**, so the general budget applies everywhere and
- *   `@Throttle({ auth: {} })` narrows it on the two auth routes rather than
- *   widening it.
+ * - **`ThrottlerGuard` is global.** The general budget applies everywhere; the
+ *   auth budget applies only to routes marked `@Budget('auth')`
+ *   (`common/throttle.ts` explains why that needs a `skipIf`). `/health` is the
+ *   single `@SkipThrottle()`.
+ *
+ * Guard order is the registration order, and it is deliberate: `SessionGuard`
+ * runs first, so the throttler can count a signed-in call against its user. Every
+ * signed-in call arrives from the web server's one address, and counting those
+ * by address made one busy conversation throttle everybody. The token check this
+ * puts in front of the throttler is one HMAC.
  *
  * The throttler's storage is Redis rather than the default in-memory one, because
  * a limit that resets when a process restarts, and that counts separately on each
@@ -32,6 +39,7 @@ import { HealthController } from './health/health.controller';
 import { InfraModule } from './infra/infra.module';
 import { RedisService } from './infra/redis.service';
 import { SessionGuard } from './common/session.guard';
+import { throttlers } from './common/throttle';
 import { UploadsController } from './uploads/uploads.controller';
 import { UploadsService } from './uploads/uploads.service';
 
@@ -41,14 +49,7 @@ import { UploadsService } from './uploads/uploads.service';
     ThrottlerModule.forRootAsync({
       inject: [API_CONFIG, RedisService],
       useFactory: (config: ApiConfig, redis: RedisService) => ({
-        throttlers: [
-          // The general budget, per client address, per minute.
-          { name: 'default', ttl: 60_000, limit: config.rateLimitGlobal },
-          // Auth is the credential-stuffing surface, so its budget is an order of
-          // magnitude below the general one. Named, so `@Throttle({ auth: {} })`
-          // on register and sign-in selects it.
-          { name: 'auth', ttl: 60_000, limit: config.rateLimitAuth },
-        ],
+        throttlers: throttlers(config),
         // The same connection the broadcast emitter uses. A second one would be a
         // second thing to fail and a second error listener to forget.
         storage: new ThrottlerStorageRedisService(redis.client),
@@ -60,8 +61,8 @@ import { UploadsService } from './uploads/uploads.service';
     AuthService,
     ChannelsService,
     UploadsService,
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_FILTER, useClass: DomainErrorFilter },
   ],
 })

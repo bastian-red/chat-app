@@ -6,12 +6,13 @@
  * default (`SessionGuard` is global), which is the direction that fails safely: a
  * route added later without a decorator is closed rather than open.
  *
- * `@Throttle` on both, at `RATE_LIMIT_AUTH` rather than the global budget. Auth is
- * the credential-stuffing surface, and 5 per minute per address is generous for a
- * person and useless for a list.
+ * `@Budget('auth')` on both, at `RATE_LIMIT_AUTH` on top of the global budget.
+ * Auth is the credential-stuffing surface, and 5 per minute per address is
+ * generous for a person and useless for a list. The two routes share one counter
+ * per address; `session` and `directory` are ordinary signed-in reads and are not
+ * in this budget (`common/throttle.ts`).
  */
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import {
   directoryUserSchema,
   initialsOf,
@@ -27,11 +28,9 @@ import { NotFoundException } from '@nestjs/common';
 
 import { AuthService } from './auth.service';
 import { CurrentUser, Public } from '../common/session.guard';
+import { Budget } from '../common/throttle';
 import { PrismaService } from '../infra/prisma.service';
 import { ZodPipe } from '../common/zod.pipe';
-
-/** The named throttler bucket configured in `app.module.ts`. */
-const AUTH_BUCKET = { auth: {} };
 
 @Controller('auth')
 export class AuthController {
@@ -41,14 +40,14 @@ export class AuthController {
   ) {}
 
   @Public()
-  @Throttle(AUTH_BUCKET)
+  @Budget('auth')
   @Post('register')
   register(@Body(new ZodPipe(registerSchema)) input: RegisterInput): Promise<SessionUser> {
     return this.auth.register(input);
   }
 
   @Public()
-  @Throttle(AUTH_BUCKET)
+  @Budget('auth')
   @Post('sign-in')
   signIn(@Body(new ZodPipe(signInSchema)) input: SignInInput): Promise<SessionUser> {
     return this.auth.signIn(input);

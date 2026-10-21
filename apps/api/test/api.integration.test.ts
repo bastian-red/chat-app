@@ -45,6 +45,19 @@ interface ApiResponse {
 }
 
 /**
+ * A fresh client address, sent as `x-forwarded-for`.
+ *
+ * Anonymous calls are rate limited per address and the budgets live in Redis, so
+ * a fixed address would inherit the previous run's counter for a minute and fail
+ * on a fast re-run. Every call gets its own address unless a test passes one,
+ * which is how a budget test makes several calls count against one caller.
+ */
+function randomAddress(): string {
+  const octet = () => String(1 + Math.floor(Math.random() * 254));
+  return `10.${octet()}.${octet()}.${octet()}`;
+}
+
+/**
  * One request, with the status and the parsed body together.
  *
  * Returning both rather than throwing on a non-2xx: half the assertions in this
@@ -53,10 +66,11 @@ interface ApiResponse {
  */
 async function call(
   path: string,
-  init: (RequestInit & { token?: string }) | undefined = undefined,
+  init: (RequestInit & { token?: string; address?: string }) | undefined = undefined,
 ): Promise<ApiResponse> {
-  const { token, ...rest } = init ?? {};
+  const { token, address, ...rest } = init ?? {};
   const headers = new Headers(rest.headers);
+  headers.set('x-forwarded-for', address ?? randomAddress());
   if (token !== undefined) headers.set('authorization', `Bearer ${token}`);
   // Not set for FormData: fetch has to write its own boundary, and an explicit
   // content-type here would produce a multipart body the parser cannot split.
@@ -230,6 +244,56 @@ describe('auth', () => {
       expect(entry).not.toHaveProperty('email');
       expect(entry.id).not.toBe(ana.id);
     }
+  });
+});
+
+describe('the auth budget', () => {
+  const wrongSignIn = (address: string): Promise<ApiResponse> =>
+    call('/auth/sign-in', {
+      method: 'POST',
+      address,
+      body: JSON.stringify({ email: 'nobody@chat.test', password: 'wrong-password-123' }),
+    });
+
+  it('limits sign-in per address, and does NOT limit the rest of the API', async () => {
+    // RATE_LIMIT_AUTH is 5 in .env.example and in this lane. Six attempts from
+    // one address: the sixth is refused.
+    const address = randomAddress();
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i += 1) statuses.push((await wrongSignIn(address)).status);
+    expect(statuses.slice(0, 5).every((status) => status === 401)).toBe(true);
+    expect(statuses[5]).toBe(429);
+
+    // The regression this pins. `@nestjs/throttler` v6 applies every named
+    // throttler to every route, so the 5/min auth budget used to limit the
+    // channel list too, and every signed-in call arrives from the web server's
+    // one address. Ten list calls in a row must pass.
+    for (let i = 0; i < 10; i += 1) {
+      expect((await call('/channels', { token: ana.token, address })).status).toBe(200);
+    }
+  });
+
+  it('never limits /health, which a container probes from one address', async () => {
+    const address = randomAddress();
+    for (let i = 0; i < 8; i += 1) {
+      expect((await call('/health', { address })).status).toBe(200);
+    }
+  });
+
+  it('counts register and sign-in against one budget, so a flood cannot split across them', async () => {
+    const address = randomAddress();
+    for (let i = 0; i < 5; i += 1) await wrongSignIn(address);
+    const register = await call('/auth/register', {
+      method: 'POST',
+      address,
+      body: JSON.stringify({
+        email: `flood-${String(Date.now())}@chat.test`,
+        name: 'Flood',
+        password: 'a-long-enough-password',
+        timeZone: 'UTC',
+      }),
+    });
+    expect(register.status).toBe(429);
   });
 });
 
