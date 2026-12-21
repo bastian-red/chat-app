@@ -45,7 +45,9 @@ export class UploadsController {
       busboy.on('file', (_field, stream, info) => {
         handled = true;
         this.uploads
-          .store(stream, info.filename, user.id)
+          // A file part may carry no filename at all; safeFilename turns the
+          // empty string into its neutral "attachment".
+          .store(stream, info.filename ?? '', user.id)
           .then(resolve)
           .catch((error: unknown) => {
             // Drained rather than left open. An unconsumed busboy file stream

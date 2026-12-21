@@ -19,14 +19,14 @@
     "@socket.io/redis-adapter": "^8.3.0",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",
-    "socket.io": "^4.8.1",
+    "socket.io": "^4.8.4",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@chat/config": "workspace:*",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^20.17.6",
-    "socket.io-client": "^4.8.1",
+    "socket.io-client": "^4.8.4",
     "typescript": "^5.6.3",
     "vitest": "^2.1.8"
   }
