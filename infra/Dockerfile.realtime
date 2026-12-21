@@ -13,7 +13,7 @@
 # is the one that does not. A shared Dockerfile would make "scale the gateway"
 # mean rebuilding both.
 
-FROM node:20-bookworm-slim AS base
+FROM node:24-bookworm-slim AS base
 # Prisma's query engine dynamically links against libssl. The gateway holds a
 # Prisma client of its own -- it calls services/messaging directly rather than
 # forwarding to the API, so a send costs one hop instead of two -- which means it
@@ -44,7 +44,7 @@ RUN test -f /prod/realtime/dist/main.js || \
   (echo "prod-deps: /prod/realtime/dist/main.js is missing after pnpm deploy. apps/realtime/src/main.ts either does not exist or failed to compile." >&2 && exit 1)
 
 # --- runtime ---------------------------------------------------------------
-FROM node:20-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 RUN apt-get update -qq \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \

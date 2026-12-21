@@ -16,7 +16,7 @@
 #   runtime    -- the shipped image. Never sees a devDependency, source, or the
 #                 rest of the monorepo.
 
-FROM node:20-bookworm-slim AS base
+FROM node:24-bookworm-slim AS base
 # Prisma's query engine binary dynamically links against libssl, and
 # bookworm-slim ships neither openssl nor ca-certificates. Missing this fails two
 # different ways depending on the stage: `prisma generate` cannot verify its
@@ -25,7 +25,7 @@ FROM node:20-bookworm-slim AS base
 RUN apt-get update -qq \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-# pnpm is not preinstalled on node:20-bookworm-slim. corepack is, and pinning the
+# pnpm is not preinstalled on node:24-bookworm-slim. corepack is, and pinning the
 # exact version here keeps the image's package manager identical to the one
 # pnpm-lock.yaml was written by.
 RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
@@ -70,7 +70,7 @@ RUN test -f /prod/api/dist/main.js || \
   (echo "prod-deps: /prod/api/dist/main.js is missing after pnpm deploy. apps/api/src/main.ts either does not exist or failed to compile." >&2 && exit 1)
 
 # --- runtime ---------------------------------------------------------------
-FROM node:20-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 RUN apt-get update -qq \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \

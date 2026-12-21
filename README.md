@@ -181,7 +181,7 @@ showing a green pill.
 
 ## Running it
 
-Needs Node 20, pnpm 9 and Docker.
+Needs Node 24, pnpm 9 and Docker.
 
 ```bash
 git clone https://github.com/bastian-red/chat-app.git
