@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Azeret_Mono, Figtree, Literata } from 'next/font/google';
+import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 
 import './globals.css';
@@ -28,44 +28,45 @@ import './globals.css';
  * - **Azeret Mono** carries timestamps, unread counts and code spans. Tabular by
  *   default, so a column of times does not shuffle sideways as the minute changes.
  *
- * `docs/SPECS.md` section 6.1 originally named Geist Mono. It is not in the Google
- * Fonts metadata Next 14.2 ships, so `next/font/google` cannot load it and the
- * build fails at typecheck rather than at runtime. Azeret Mono is the substitute:
- * available, unspent across the portfolio, and a grotesque mono that sits with
- * Figtree rather than against it. Loading Geist through the `geist` package
- * instead would mean a second font import statement in this file, which is
- * exactly what the single-statement rule below cannot survive.
- *
- * The import is ONE statement with single-quoted specifier on purpose.
- * `lib/identity.test.ts` and `web/scripts/identity-distinct.mjs` parse it with the
- * same regex, and the cross-repo script is the only check that can see the other
- * twelve projects. Split the import in two, or switch to double quotes, and that
- * script reads zero faces from this repo and reports success while checking
- * nothing.
+ * The faces are self-hosted latin-subset woff2 files, committed in
+ * `app/fonts/<Face>/` beside their SIL Open Font License. `next/font/google`
+ * downloads them during `next build` instead, and CI failed on that fetch
+ * intermittently: a build that depends on a third party is not reproducible.
+ * `lib/identity.test.ts` and `web/scripts/identity-distinct.mjs` read the face
+ * names from the single-quoted `./fonts/<Face>/` paths below, so keep that shape.
  */
-const prose = Literata({
-  subsets: ['latin'],
+const prose = localFont({
+  src: [
+    {
+      path: './fonts/Literata/literata-latin-wght-normal.woff2',
+      weight: '200 900',
+      style: 'normal',
+    },
+  ],
   display: 'swap',
   variable: '--font-prose',
-  // Only the two weights the stylesheet asks for. Every unused weight is a font
-  // file a reader downloads and never sees: 400 is message body and the lede, 600
-  // is every heading.
-  weight: ['400', '600'],
+  // A serif, so its metric-matched fallback is one too.
+  adjustFontFallback: 'Times New Roman',
 });
 
-const ui = Figtree({
-  subsets: ['latin'],
+const ui = localFont({
+  src: [
+    { path: './fonts/Figtree/figtree-latin-wght-normal.woff2', weight: '300 900', style: 'normal' },
+  ],
   display: 'swap',
   variable: '--font-ui',
-  // 400 body chrome, 500 roster names, 600 buttons and the presence word.
-  weight: ['400', '500', '600'],
 });
 
-const mono = Azeret_Mono({
-  subsets: ['latin'],
+const mono = localFont({
+  src: [
+    {
+      path: './fonts/Azeret_Mono/azeret-mono-latin-wght-normal.woff2',
+      weight: '100 900',
+      style: 'normal',
+    },
+  ],
   display: 'swap',
   variable: '--font-mono',
-  weight: ['400'],
 });
 
 export const metadata: Metadata = {

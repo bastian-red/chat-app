@@ -41,8 +41,8 @@ const declaredInCss = [...globals.matchAll(/(--[\w-]+)\s*:/g)].map((match) => ma
 /**
  * The three the stylesheet cannot declare, because a font loader owns them.
  *
- * `next/font/google` hashes a filename at build time, so the family name does not
- * exist until then; `variable: '--font-prose'` is how it hands the value back, and
+ * `next/font` hashes the family name at build time, so it does not exist until
+ * then; `variable: '--font-prose'` is how it hands the value back, and
  * the property is set on `<html>` by the class the loader returns. Reading them
  * out of `layout.tsx` rather than allowlisting them by name is what keeps this
  * gate honest: rename one on either side and the mismatch still fails here, which
