@@ -89,7 +89,7 @@ export const viewport: Viewport = {
   colorScheme: 'light dark',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }): JSX.Element {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${prose.variable} ${ui.variable} ${mono.variable}`}>
       <body>

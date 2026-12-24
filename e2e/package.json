@@ -10,7 +10,7 @@
     "@chat/config": "workspace:*",
     "@chat/shared": "workspace:*",
     "@playwright/test": "^1.66.1",
-    "@types/node": "^20.17.6",
+    "@types/node": "^24.0.0",
     "typescript": "^5.6.3"
   }
 }

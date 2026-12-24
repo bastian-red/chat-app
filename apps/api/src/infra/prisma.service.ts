@@ -1,19 +1,18 @@
 /**
  * The Prisma client, as a Nest provider with a real lifecycle.
  *
- * `onModuleInit` connects **eagerly**. Prisma's default is to connect on the
+ * `onModuleInit` runs a query. Prisma's default is to connect on the
  * first query, which turns "the database is unreachable" into an error on
  * whichever request happened to arrive first: a user-facing 500 for an
- * operational fact that was true before the process started. Connecting at boot
- * means the process fails to start instead, with the connection string's host in
- * the message.
+ * operational fact that was true before the process started. Asking at boot
+ * means the process fails to start instead, with the reason in the message.
  *
  * `onModuleDestroy` disconnects, so a `SIGTERM` during a rolling restart returns
  * the pool rather than leaving Postgres to time the connections out.
  */
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
-import { PrismaClient } from '@chat/db';
+import { PrismaClient, pingDatabase, prismaOptions } from '@chat/db';
 
 import { API_CONFIG, type ApiConfig } from '../config/config';
 
@@ -25,11 +24,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   // records `undefined`, and injection fails at runtime with an error pointing
   // nowhere near the import. See `docs/CODESTYLE.md` section 6.
   constructor(@Inject(API_CONFIG) config: ApiConfig) {
-    super({ datasources: { db: { url: config.databaseUrl } } });
+    super(prismaOptions(config.databaseUrl));
   }
 
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    await pingDatabase(this);
   }
 
   async onModuleDestroy(): Promise<void> {

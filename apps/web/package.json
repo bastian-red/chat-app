@@ -12,19 +12,20 @@
   "dependencies": {
     "@chat/sequencing": "workspace:*",
     "@chat/shared": "workspace:*",
-    "next": "^14.2.18",
+    "next": "16.5.3",
     "next-auth": "5.0.0-beta.32",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "socket.io-client": "^4.8.4",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^20.17.6",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.2.0",
     "typescript": "^5.6.3",
-    "vitest": "^2.1.8"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Recognising a Postgres violation, whichever shape Prisma hands it over in.
+ * Recognising a Postgres violation, wherever Prisma puts it.
  *
  * The predicates in `index.ts` are what every `catch` in the write path branches
  * on, and getting one wrong is not a loud failure. A duplicate `clientMessageId`
@@ -7,25 +7,12 @@
  * send one message; a seq collision it does not recognise becomes a message that
  * vanishes instead of a retry that succeeds.
  *
- * **Three shapes, and the third is why this file exists.** Prisma reports the same
- * database event three different ways depending on which typed code it has:
+ * Prisma's own code depends on how the write was made: `P2002` or `P2003` from the
+ * typed client, `P2039` for a CHECK, `P2010` for raw SQL. The Postgres error is in
+ * the same place under all of them, and that is what the predicates read.
  *
- *   1. `PrismaClientKnownRequestError` with `code: 'P2002'` and `meta.target` as
- *      the *column list* -- what the typed client throws for a unique index.
- *   2. The same error with `meta.constraint` as the index *name* -- what a raw
- *      query throws, with the SQLSTATE rather than the P-code.
- *   3. `PrismaClientUnknownRequestError`, whose `code` is `undefined` and whose
- *      message is the raw connector text with `code: "23514"` quoted inside it.
- *      Prisma has no typed code for a CHECK constraint, and this project has ten
- *      of them.
- *
- * A classifier that only knew shape 1 would work in every unit test written
- * against the typed client and fail against the raw `UPDATE ... RETURNING` the
- * sequence allocator is built on.
- *
- * The fixtures below are the real error objects, recorded rather than invented:
- * every constraint in `20260811090000_chat_invariants` was tripped by hand against
- * a real Postgres and the resulting object written down.
+ * The fixtures are real error objects: each constraint was tripped against a real
+ * Postgres and the fields the predicates read were copied here.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -41,81 +28,46 @@ import {
   isNotFound,
   isSeqCollision,
   isUniqueViolation,
+  pingDatabase,
+  prismaOptions,
+  PrismaClient,
 } from './index';
 
-/** Shape 1: what the typed client throws when two messages take one seq. */
-const TYPED_SEQ_COLLISION = {
-  code: 'P2002',
-  message: 'Unique constraint failed on the fields: (`channel_id`,`seq`)',
-  meta: { target: ['channel_id', 'seq'] },
-};
+const prismaError = (code: string, originalCode: string, originalMessage: string) => ({
+  code,
+  message: 'Invalid `prisma.model.create()` invocation',
+  meta: { driverAdapterError: { cause: { originalCode, originalMessage } } },
+});
 
-/** Shape 1, for a resent `clientMessageId`. */
-const TYPED_CLIENT_ID_DUPLICATE = {
-  code: 'P2002',
-  message: 'Unique constraint failed on the fields: (`channel_id`,`client_message_id`)',
-  meta: { target: ['channel_id', 'client_message_id'] },
-};
+const unique = (code: string, index: string) =>
+  prismaError(code, '23505', `duplicate key value violates unique constraint "${index}"`);
 
-/** Shape 1, for two people opening the same DM in the same instant. */
-const TYPED_DM_KEY_DUPLICATE = {
-  code: 'P2002',
-  message: 'Unique constraint failed on the fields: (`dm_key`)',
-  meta: { target: ['dm_key'] },
-};
+const check = (code: string, table: string, constraint: string) =>
+  prismaError(
+    code,
+    '23514',
+    `new row for relation "${table}" violates check constraint "${constraint}"`,
+  );
 
-/** Shape 1, for a second membership row. Not any of the three above. */
-const TYPED_MEMBER_DUPLICATE = {
-  code: 'P2002',
-  message: 'Unique constraint failed on the fields: (`channel_id`,`user_id`)',
-  meta: { target: ['channel_id', 'user_id'] },
-};
-
-/** Shape 2: the raw form, with the index name and the SQLSTATE. */
-const RAW_SEQ_COLLISION = {
-  code: '23505',
-  message: 'duplicate key value violates unique constraint "messages_channel_id_seq_key"',
-  meta: { constraint: 'messages_channel_id_seq_key' },
-};
-
-/** Shape 2, for the partial index that allows at most one owner per channel. */
-const RAW_SECOND_OWNER = {
-  code: '23505',
-  message: 'duplicate key value violates unique constraint "channel_members_one_owner_per_channel"',
-  meta: { constraint: 'channel_members_one_owner_per_channel' },
-};
-
-/** Shape 2, for a CHECK. */
-const RAW_BLANK_BODY = {
-  code: '23514',
-  message: 'new row for relation "messages" violates check constraint "messages_body_not_blank"',
-  meta: { constraint: 'messages_body_not_blank' },
-};
-
-/**
- * Shape 3: no code at all, the SQLSTATE quoted inside the connector's text.
- *
- * This is what a CHECK violation looks like coming back from a raw query, and it
- * is the shape a classifier written against the typed client alone misses
- * entirely.
- */
-const UNKNOWN_DM_SHAPE = {
-  code: undefined,
-  message:
-    'Error occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, ' +
-    'kind: QueryError(PostgresError { code: "23514", message: "new row for relation \\"channels\\" violates ' +
-    'check constraint \\"channels_dm_shape\\"", severity: "ERROR", detail: None, column: None, ' +
-    'hint: None }) })',
-};
+const TYPED_SEQ_COLLISION = unique('P2002', 'messages_channel_id_seq_key');
+const RAW_SEQ_COLLISION = unique('P2010', 'messages_channel_id_seq_key');
+const TYPED_CLIENT_ID_DUPLICATE = unique('P2002', 'messages_channel_id_client_message_id_key');
+const TYPED_DM_KEY_DUPLICATE = unique('P2002', 'channels_dm_key_key');
+const TYPED_MEMBER_DUPLICATE = unique('P2002', 'channel_members_pkey');
+const SECOND_OWNER = unique('P2002', 'channel_members_one_owner_per_channel');
+const TYPED_BLANK_BODY = check('P2039', 'messages', 'messages_body_not_blank');
+const RAW_NEGATIVE_MARKER = check(
+  'P2010',
+  'channel_members',
+  'channel_members_last_read_not_negative',
+);
 
 describe('a sequence collision is recognised however it arrives', () => {
-  it('recognises the typed column-list form', () => {
-    // `meta.target` is `['channel_id', 'seq']`, not the index name. The predicate
-    // has to relate the columns to `messages_channel_id_seq_key` itself.
+  it('recognises it from the typed client', () => {
     expect(isSeqCollision(TYPED_SEQ_COLLISION)).toBe(true);
   });
 
-  it('recognises the raw constraint-name form', () => {
+  it('recognises it from raw SQL', () => {
     // The form the allocator's own `UPDATE ... RETURNING` produces, which is the
     // one path in this project that does not go through the typed client.
     expect(isSeqCollision(RAW_SEQ_COLLISION)).toBe(true);
@@ -159,7 +111,7 @@ describe('a DM race is recognised as a DM race', () => {
   });
 });
 
-describe('constraint names are matched, never message text', () => {
+describe('constraint names are matched, never the wording around them', () => {
   it('matches a named unique constraint', () => {
     expect(isUniqueViolation(RAW_SEQ_COLLISION, MESSAGE_SEQ_UNIQUE)).toBe(true);
     expect(isUniqueViolation(RAW_SEQ_COLLISION, MESSAGE_CLIENT_ID_UNIQUE)).toBe(false);
@@ -168,35 +120,33 @@ describe('constraint names are matched, never message text', () => {
 
   it('recognises the partial one-owner index', () => {
     // Prisma cannot express "at most one row per channel where role = OWNER", so
-    // this index exists only in the invariants migration and only ever arrives in
-    // the raw form.
-    expect(isUniqueViolation(RAW_SECOND_OWNER, 'channel_members_one_owner_per_channel')).toBe(true);
+    // this index exists only in the invariants migration.
+    expect(isUniqueViolation(SECOND_OWNER, 'channel_members_one_owner_per_channel')).toBe(true);
   });
 
-  it('recognises a CHECK violation in the raw form', () => {
-    expect(isCheckViolation(RAW_BLANK_BODY, 'messages_body_not_blank')).toBe(true);
-  });
-
-  it('recognises a CHECK violation with no code, from the connector text', () => {
-    // Shape 3. `code` is undefined and the SQLSTATE is one level of quoting down
-    // inside the message. Reading it is not message-grepping in the sense this
-    // file warns against: `code: "23514"` is a machine-written field name and a
-    // numeric code, not a localised sentence.
-    expect(isCheckViolation(UNKNOWN_DM_SHAPE, 'channels_dm_shape')).toBe(true);
+  it('recognises a CHECK violation from the typed client and from raw SQL', () => {
+    expect(isCheckViolation(TYPED_BLANK_BODY, 'messages_body_not_blank')).toBe(true);
+    expect(isCheckViolation(RAW_NEGATIVE_MARKER, 'channel_members_last_read_not_negative')).toBe(
+      true,
+    );
+    expect(isCheckViolation(RAW_NEGATIVE_MARKER, 'messages_body_not_blank')).toBe(false);
   });
 
   it('does not treat a CHECK violation as a unique violation', () => {
-    expect(isUniqueViolation(RAW_BLANK_BODY)).toBe(false);
-    expect(isUniqueViolation(UNKNOWN_DM_SHAPE)).toBe(false);
+    expect(isUniqueViolation(TYPED_BLANK_BODY)).toBe(false);
+    expect(isUniqueViolation(RAW_NEGATIVE_MARKER)).toBe(false);
   });
 
   it('recognises a foreign key violation', () => {
     expect(
-      isForeignKeyViolation({
-        code: 'P2003',
-        message: 'Foreign key constraint violated: `messages_author_id_fkey (index)`',
-        meta: { field_name: 'messages_author_id_fkey (index)' },
-      }),
+      isForeignKeyViolation(
+        prismaError(
+          'P2003',
+          '23503',
+          'insert or update on table "messages" violates foreign key constraint "messages_author_id_fkey"',
+        ),
+        'messages_author_id_fkey',
+      ),
     ).toBe(true);
   });
 
@@ -213,7 +163,7 @@ describe('constraint names are matched, never message text', () => {
     // person joining a channel becomes a support ticket.
     expect(isConflict(TYPED_SEQ_COLLISION)).toBe(true);
     expect(isConflict(TYPED_MEMBER_DUPLICATE)).toBe(true);
-    expect(isConflict(RAW_BLANK_BODY)).toBe(false);
+    expect(isConflict(TYPED_BLANK_BODY)).toBe(false);
   });
 });
 
@@ -230,5 +180,15 @@ describe('nothing here throws on a value that is not an error', () => {
     expect(isCheckViolation(value)).toBe(false);
     expect(isNotFound(value)).toBe(false);
     expect(isConflict(value)).toBe(false);
+  });
+});
+
+describe('pingDatabase', () => {
+  it('fails, and says why, when nothing is listening', async () => {
+    // `$connect()` resolves here: the driver opens no connection until a query needs one.
+    const prisma = new PrismaClient(prismaOptions('postgresql://nobody@127.0.0.1:1/none'));
+    await expect(pingDatabase(prisma)).rejects.toThrow(
+      'Cannot reach Postgres: DatabaseNotReachable',
+    );
   });
 });

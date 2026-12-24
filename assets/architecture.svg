@@ -48,7 +48,7 @@
   <!-- web -->
   <rect class="box" x="330" y="120" width="220" height="66" rx="10" />
   <text class="ink" x="440" y="145" text-anchor="middle">apps/web  :3000</text>
-  <text class="sub" x="440" y="164" text-anchor="middle">Next.js 14, Auth.js session</text>
+  <text class="sub" x="440" y="164" text-anchor="middle">Next.js 16, Auth.js session</text>
   <text class="mono" x="440" y="179" text-anchor="middle">mints a fresh HS256 token per call</text>
 
   <!-- gateway -->
@@ -60,7 +60,7 @@
   <!-- api -->
   <rect class="box" x="570" y="250" width="250" height="76" rx="10" />
   <text class="ink" x="695" y="275" text-anchor="middle">apps/api  :4000</text>
-  <text class="sub" x="695" y="294" text-anchor="middle">NestJS 10, owns no socket server</text>
+  <text class="sub" x="695" y="294" text-anchor="middle">NestJS 11, owns no socket server</text>
   <text class="mono" x="695" y="313" text-anchor="middle">broadcasts through a Redis emitter</text>
 
   <!-- messaging -->

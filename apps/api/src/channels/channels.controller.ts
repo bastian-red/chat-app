@@ -70,7 +70,7 @@ const addMemberSchema = z.object({ userId: z.string().min(1).max(64) });
  * `seqSchema.parse('7')` succeed on the socket path too, where a string seq is a
  * client bug worth catching.
  */
-const beforeSeqSchema: z.ZodType<number | undefined, z.ZodTypeDef, unknown> = z
+const beforeSeqSchema: z.ZodType<number | undefined> = z
   .string()
   .regex(/^\d+$/u)
   .transform(Number)

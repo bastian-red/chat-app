@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { channelSummarySchema, unreadBadge } from '@chat/shared';
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { apiFetch } from '../../../lib/api';
@@ -18,7 +19,9 @@ import { auth } from '../../../auth';
  */
 export default async function ChannelsPage() {
   const session = await auth();
-  const user = session!.user;
+  // The layout redirects too, but a page renders beside its layout, not after it.
+  if (!session?.user) redirect('/login');
+  const user = session.user;
 
   const channels = await apiFetch(
     { id: user.id, email: user.email, name: user.name },

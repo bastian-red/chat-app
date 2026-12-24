@@ -30,7 +30,7 @@
  * holding, and each of those clients reconnects and asks for a catch-up, which is
  * a reconnect storm produced by a transient network event.
  */
-import { PrismaClient } from '@chat/db';
+import { PrismaClient, pingDatabase, prismaOptions } from '@chat/db';
 import { Redis } from 'ioredis';
 
 import type { RealtimeConfig } from './config';
@@ -100,13 +100,14 @@ export interface Connections {
 /**
  * Open every connection, eagerly, and fail if any of them will not open.
  *
- * `$connect()` rather than letting the first query connect lazily: Prisma's lazy
- * connect turns "the database is unreachable" into an error on whichever request
+ * A real query rather than `$connect()`, which opens nothing with the `pg` driver.
+ * Left to the first request, Prisma's lazy connect turns "the database is
+ * unreachable" into an error on whichever request
  * happened to be first, which is a user-facing failure for an operational fact
  * that was true before the process started.
  */
 export async function connect(config: RealtimeConfig): Promise<Connections> {
-  const prisma = new PrismaClient({ datasources: { db: { url: config.databaseUrl } } });
+  const prisma = new PrismaClient(prismaOptions(config.databaseUrl));
 
   const pub = new Redis(config.redisUrl, {
     // Fail rather than queue. The default buffers commands issued before the
@@ -127,7 +128,7 @@ export async function connect(config: RealtimeConfig): Promise<Connections> {
   });
 
   try {
-    await Promise.all([prisma.$connect(), pub.connect(), sub.connect()]);
+    await Promise.all([pingDatabase(prisma), pub.connect(), sub.connect()]);
   } catch (error) {
     // Everything opened so far is closed before rethrowing. Without this, a
     // process that failed to boot holds a Postgres connection until the

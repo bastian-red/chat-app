@@ -30,8 +30,8 @@
  * rather than repeating them. A copy that drifts produces a check confidently
  * computed over zero rows, which passes.
  */
-import { PrismaClient } from '../generated/client';
-import { PrismaMessagingRepository } from '../src/messaging-repository';
+import './load-env';
+import { PrismaClient, PrismaMessagingRepository, prismaOptions } from '../src';
 import { hashPassword } from '@chat/shared/server';
 import { sendMessage } from '@chat/messaging';
 
@@ -82,7 +82,7 @@ const BUSY_CHANNEL_MESSAGES = 58;
  */
 const DEMO_UNREAD = 4;
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(prismaOptions());
 const repository = new PrismaMessagingRepository(prisma);
 
 /**

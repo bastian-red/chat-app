@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# Multi-stage build for @chat/api (NestJS 10 on @nestjs/platform-express).
+# Multi-stage build for @chat/api (NestJS 11 on @nestjs/platform-express).
 #
 # Build from the REPO ROOT, not from infra/, so the build context contains the
 # whole workspace (pnpm-lock.yaml, every package @chat/api depends on):
@@ -17,11 +17,8 @@
 #                 rest of the monorepo.
 
 FROM node:24-bookworm-slim AS base
-# Prisma's query engine binary dynamically links against libssl, and
-# bookworm-slim ships neither openssl nor ca-certificates. Missing this fails two
-# different ways depending on the stage: `prisma generate` cannot verify its
-# download, and the compiled engine refuses to load at container start with
-# "library libssl.so.3 not found" -- a runtime crash with no build-time signal.
+# bookworm-slim ships neither of these. The Prisma CLI needs openssl for its schema
+# engine, and a TLS connection to Postgres needs the certificates.
 RUN apt-get update -qq \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*

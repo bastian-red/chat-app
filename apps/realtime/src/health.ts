@@ -22,7 +22,7 @@
  * reads the code because a container runtime cannot parse JSON.
  */
 import type { HealthCheck, RealtimeHealth } from '@chat/shared';
-import type { PrismaClient } from '@chat/db';
+import { pingDatabase, type PrismaClient } from '@chat/db';
 import type { Redis } from 'ioredis';
 
 /**
@@ -129,13 +129,7 @@ export async function realtimeHealth(deps: HealthDeps): Promise<RealtimeHealth> 
     // A real query, not a pool handle. `SELECT 1` goes to the server and back, so
     // a connection that the driver believes is open but that Postgres has closed
     // fails here rather than on somebody's first message.
-    timed(
-      'postgres',
-      async () => {
-        await deps.prisma.$queryRaw`SELECT 1`;
-      },
-      now,
-    ),
+    timed('postgres', () => pingDatabase(deps.prisma), now),
     timed(
       'redis',
       async () => {

@@ -84,7 +84,7 @@ fi
 # containers but no .env file. They are not a second source of truth: if these
 # and .env.example ever disagree, .env.example wins and this is the bug.
 export DATABASE_URL="${DATABASE_URL:-postgresql://chat:chat@localhost:5438/chat?schema=public}"
-# Prisma requires directUrl to be set; with no pooler locally it is the same value.
+# Migrations use the direct URL; with no pooler locally it is the same value.
 export DIRECT_DATABASE_URL="${DIRECT_DATABASE_URL:-$DATABASE_URL}"
 export REDIS_URL="${REDIS_URL:-redis://localhost:6385}"
 export AUTH_SECRET="${AUTH_SECRET:-ci-secret-at-least-32-characters-long}"

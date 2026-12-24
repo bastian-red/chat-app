@@ -161,7 +161,7 @@ function walk(dir, out = []) {
  *   process.env.NAME        — the common case
  *   env.NAME                — config loaders take `env: NodeJS.ProcessEnv = process.env`
  *                             so they can be unit-tested against a fake environment
- *   env("NAME")             — prisma/schema.prisma
+ *   env("NAME")             - the helper Prisma config files can use
  *
  * The bare `env.NAME` form needs the SCREAMING_CASE constraint to avoid matching
  * ordinary property access; three characters minimum keeps it off `env.ID`-style

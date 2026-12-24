@@ -28,6 +28,8 @@ test.describe('auth', () => {
     // is ambiguous in strict mode and the failure reads as a missing message
     // rather than as two matches.
     await expect(page.getByText('That email and password do not match an account.')).toBeVisible();
+    // React 19 clears a form that submits through `action`. This one must not.
+    await expect(page.getByLabel('Email')).toHaveValue(DEMO_EMAIL);
   });
 
   test('gives an unknown address the same answer', async ({ page }) => {

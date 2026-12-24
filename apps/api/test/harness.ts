@@ -7,13 +7,13 @@
  * it only sets things up, so a failure in this file is a failure of the harness
  * and reads as one.
  */
-import { PrismaClient, PrismaMessagingRepository } from '@chat/db';
+import { PrismaClient, PrismaMessagingRepository, prismaOptions } from '@chat/db';
 import { io, type Socket } from 'socket.io-client';
 import { mintServiceToken } from '@chat/shared/server';
 import type { Ack } from '@chat/shared';
 
 /** One client for the whole lane. `fileParallelism: false` makes that safe. */
-export const prisma = new PrismaClient();
+export const prisma = new PrismaClient(prismaOptions());
 export const repository = new PrismaMessagingRepository(prisma);
 
 export const AUTH_SECRET = process.env.AUTH_SECRET ?? 'ci-secret-at-least-32-characters-long';

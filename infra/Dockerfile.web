@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# Multi-stage build for @chat/web (Next.js 14, App Router, output: 'standalone'
+# Multi-stage build for @chat/web (Next.js 16, App Router, output: 'standalone'
 # per apps/web/next.config.mjs).
 #
 # Build from the REPO ROOT:

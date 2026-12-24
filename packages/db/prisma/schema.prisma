@@ -30,16 +30,17 @@
 // same pattern the sibling projects use for their invariants.
 
 generator client {
-  provider = "prisma-client-js"
-  output   = "../generated/client"
+  provider     = "prisma-client"
+  // TypeScript inside src/, so the package build compiles it like its own code and
+  // a production install (`pnpm deploy --prod`) copies it with the rest of dist/.
+  output       = "../src/generated"
+  moduleFormat = "cjs"
 }
 
+// The connection lives outside the schema: prisma.config.ts for migrations and
+// `prismaOptions()` in src/index.ts for the apps.
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  // Migrations cannot run through a transaction-mode pooler. Locally this is the
-  // same value as `url`; in front of a pooler it is the provider's direct URL.
-  directUrl = env("DIRECT_DATABASE_URL")
+  provider = "postgresql"
 }
 
 enum ChannelKind {

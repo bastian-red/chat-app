@@ -28,7 +28,7 @@
  * project exists to make impossible. A loud error 285,000 years early is the
  * better trade.
  */
-import type { Prisma, PrismaClient } from '../generated/client';
+import type { Prisma, PrismaClient } from './generated/client';
 import {
   type AttachmentRow,
   type ChannelRow,

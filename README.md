@@ -3,7 +3,7 @@
 [![CI](https://github.com/bastian-red/chat-app/actions/workflows/ci.yml/badge.svg)](https://github.com/bastian-red/chat-app/actions/workflows/ci.yml)
 
 Public and private channels, direct messages, presence, typing indicators, paginated
-history and file uploads. Next.js 14, NestJS 10 and a Socket.io gateway over PostgreSQL 16
+history and file uploads. Next.js 16, NestJS 11 and a Socket.io gateway over PostgreSQL 16
 and Redis 7, in a pnpm/Turborepo monorepo.
 
 The named challenge is **horizontal WebSocket scaling with Redis pub/sub and ordered
@@ -88,13 +88,13 @@ has nothing to do with the transport.
 
 ```
                     ┌──────────────┐
-   browser ────────▶│  apps/web    │  Next.js 14, Auth.js session
+   browser ────────▶│  apps/web    │  Next.js 16, Auth.js session
       │             │  :3000       │  mints a fresh HS256 service token per call
       │             └──────┬───────┘
       │ WebSocket          │ HTTP + Bearer
       ▼                    ▼
 ┌──────────────┐    ┌──────────────┐
-│apps/realtime │    │  apps/api    │  NestJS 10, owns no Socket.io server
+│apps/realtime │    │  apps/api    │  NestJS 11, owns no Socket.io server
 │  :4100 :4101 │    │  :4000       │  broadcasts through a Redis *emitter*
 └──────┬───────┘    └──────┬───────┘
        │                   │
@@ -143,12 +143,12 @@ Everything Prisma cannot express lives in `20260811090000_chat_invariants`:
   owners, because neither participant may remove the other.
 - **`messages_body_not_blank`**, written to exempt exactly the tombstone case.
 
-Code that catches a violation matches on the **constraint name**, never on the message
-text: Postgres localises and rewords those between versions, so a
+Code that catches a violation matches on the **constraint name**, never on the wording around
+it: Postgres localises and rewords those messages between versions, so a
 `String(error).includes('duplicate key')` stops working on a server with a different locale
 and reports a resend as a 500. The names are exported from `packages/db/src/index.ts` for
-this, and `errors.test.ts` pins all three shapes Prisma reports them in, including the one
-with no code at all, where the SQLSTATE is quoted inside the connector's own text.
+this, and `errors.test.ts` pins the error as Prisma 7 reports it, copied from a real
+Postgres.
 
 ## Presence cannot be a colour
 
@@ -228,7 +228,7 @@ docker compose -f infra/docker-compose.yml --profile app up -d --build
 Five lanes, different budgets.
 
 ```bash
-pnpm test                  # gate lane: 489 unit tests, no network, no database
+pnpm test                  # gate lane: 498 unit tests, no network, no database
 pnpm env:contract          # the environment contract, free and instant
 pnpm scan:invisible        # a character you cannot see is a bug you cannot review
 ./scripts/dev-smoke.sh     # boots the documented `pnpm dev` and asserts a live conversation
@@ -238,10 +238,10 @@ pnpm scan:invisible        # a character you cannot see is a bug you cannot revi
 
 | Lane        | Count     | What only it can prove                                                    |
 | ----------- | --------- | ------------------------------------------------------------------------- |
-| Unit        | 489       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
+| Unit        | 498       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
 | Environment | 1         | every name the code reads is declared and documented, in four directions  |
 | Dev smoke   | 1         | the README's own command produces a working, live app                     |
-| Integration | 50        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
+| Integration | 55        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
 | E2E         | 2 engines | the flows a person performs, two contexts at once, zero axe violations    |
 
 Three things this suite does deliberately:

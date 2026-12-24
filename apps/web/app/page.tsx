@@ -34,7 +34,7 @@ const SPECIMEN: readonly RosterEntry[] = [
 /** Nine unread, which is a plausible count and short enough not to need the cap. */
 const SPECIMEN_UNREAD = unreadBadge(9);
 
-export default function HomePage(): JSX.Element {
+export default function HomePage() {
   return (
     <main id="main" className="page">
       <div className="stack">

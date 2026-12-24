@@ -63,6 +63,20 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
+    // `prisma generate` writes TypeScript into src/, which tsc and vitest then read. So
+    // the two tasks below wait for the build that writes it, and a cached build has to
+    // bring the client back along with dist/.
+    "@chat/db#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "src/generated/**"]
+    },
+    "@chat/db#typecheck": {
+      "dependsOn": ["build"]
+    },
+    "@chat/db#test": {
+      "dependsOn": ["build"],
+      "outputs": ["coverage/**"]
+    },
     // `^build` even though every dev server watches its own sources: the three
     // apps import the workspace packages through their package.json `main`,
     // which points at `dist/`. On a machine that has built once that file is
@@ -99,7 +113,7 @@
       "cache": false
     },
 
-    // `prisma migrate deploy` reads DIRECT_DATABASE_URL out of schema.prisma, and
+    // `prisma migrate deploy` reads DIRECT_DATABASE_URL through prisma.config.ts, and
     // turbo is what carries it through strict env mode.
     "migrate:deploy": {
       "cache": false
