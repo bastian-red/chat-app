@@ -1,3 +1,5 @@
+import { CLIENT_EVENTS } from '@chat/shared';
+
 import {
   DEMO_CHANNEL,
   SECOND_NAME,
@@ -127,6 +129,37 @@ test.describe('two people in one channel', () => {
     }
 
     await other.close();
+  });
+
+  test('an idle conversation joins once, keeps its heartbeat and can still send', async ({
+    page,
+  }) => {
+    const sent: string[] = [];
+    const refused: string[] = [];
+    page.on('websocket', (ws) => {
+      ws.on('framesent', ({ payload }) => {
+        const event = /\["([a-z.]+)"/.exec(String(payload))?.[1];
+        if (event !== undefined) sent.push(event);
+      });
+      ws.on('framereceived', ({ payload }) => {
+        if (String(payload).includes('"ok":false')) refused.push(String(payload));
+      });
+    });
+
+    await signIn(page);
+    await openDemoChannel(page);
+
+    await expect
+      .poll(() => sent.includes(CLIENT_EVENTS.presencePing), { timeout: 15_000 })
+      .toBe(true);
+    expect(sent.filter((event) => event === CLIENT_EVENTS.channelJoin)).toHaveLength(1);
+
+    const body = `after a pause ${String(Date.now())}`;
+    await page.getByRole('textbox', { name: 'Message' }).fill(body);
+    await page.getByRole('button', { name: 'Send' }).click();
+    const line = page.getByRole('listitem').filter({ hasText: body });
+    await expect(line.getByRole('time')).toBeVisible();
+    expect(refused).toEqual([]);
   });
 
   test('the connection state is a word', async ({ page }) => {

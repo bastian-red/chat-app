@@ -26,7 +26,7 @@
  */
 import { CLIENT_EVENTS, SERVER_EVENTS, type Ack } from '@chat/shared';
 import { io, type Socket } from 'socket.io-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { publicRealtimeUrl } from './config';
 
@@ -161,7 +161,10 @@ export function useChatSocket(enabled: boolean): ChatSocket {
     };
   }, []);
 
-  return { state, send, on };
+  // Memoised because effects depend on it. A new object per render makes the join
+  // effect run again on every presence update its own join caused, until the
+  // gateway's rate limit refuses everything, messages included.
+  return useMemo(() => ({ state, send, on }), [state, send, on]);
 }
 
 export { CLIENT_EVENTS, SERVER_EVENTS };

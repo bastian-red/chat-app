@@ -49,6 +49,9 @@ interface Props {
   viewer: { id: string; name: string; timeZone: string };
 }
 
+/** Matches `PRESENCE_HEARTBEAT_SECONDS`: a roster entry expires 25 seconds after the last one. */
+const HEARTBEAT_MS = 10_000;
+
 /** Who is typing, as the complete set the server sends. */
 interface TypingEntry {
   userId: string;
@@ -118,6 +121,19 @@ export function Conversation({ view, viewer }: Props) {
       offPresence();
     };
   }, [socket, socket.state, view.id, viewer.id]);
+
+  // --- the heartbeat --------------------------------------------------------
+
+  useEffect(() => {
+    if (socket.state !== 'connected') return;
+
+    const timer = setInterval(() => {
+      void socket.send(CLIENT_EVENTS.presencePing, { channelId: view.id, activity: 'viewing' });
+    }, HEARTBEAT_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [socket, view.id]);
 
   // --- the gap detector -----------------------------------------------------
 
