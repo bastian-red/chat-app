@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CLIENT_EVENTS } from '@chat/shared';
+import { CLIENT_EVENTS, SERVER_EVENTS } from '@chat/shared';
 import {
   expect,
   test as base,
@@ -57,11 +57,11 @@ export async function signIn(page: Page, email = DEMO_EMAIL, password = DEMO_PAS
   await expect(page.getByRole('heading', { name: 'Channels' })).toBeVisible();
 }
 
-/** Open the seeded channel and wait for the conversation to be live. */
-export async function openDemoChannel(page: Page) {
+/** Open a channel, the seeded one by default, and wait for the conversation to be live. */
+export async function openDemoChannel(page: Page, name = DEMO_CHANNEL) {
   await page.goto('/channels');
-  await page.getByRole('link', { name: DEMO_CHANNEL }).click();
-  await expect(page.getByRole('heading', { name: DEMO_CHANNEL })).toBeVisible();
+  await page.getByRole('link', { name }).click();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
   // The socket, not the render. Everything a spec does after this depends on the
   // gateway having accepted the handshake, and waiting for the text rather than
   // the connection would race every assertion after it.
@@ -88,6 +88,8 @@ export interface Network {
   restore: () => Promise<void>;
   /** The connection works, but requests for missed messages get lost. */
   loseCatchUps: () => void;
+  /** The connection works, but new messages get lost on the way to this person. */
+  loseBroadcasts: () => void;
 }
 
 /**
@@ -99,6 +101,7 @@ export interface Network {
 export async function controlNetwork(context: BrowserContext): Promise<Network> {
   const open = new Set<{ page: WebSocketRoute; gateway: WebSocketRoute }>();
   let losingCatchUps = false;
+  let losingBroadcasts = false;
 
   await context.routeWebSocket(/\/socket\.io\//, (page) => {
     const gateway = page.connectToServer();
@@ -106,6 +109,10 @@ export async function controlNetwork(context: BrowserContext): Promise<Network> 
     page.onMessage((frame) => {
       if (losingCatchUps && String(frame).includes(CLIENT_EVENTS.channelCatchUp)) return;
       gateway.send(frame);
+    });
+    gateway.onMessage((frame) => {
+      if (losingBroadcasts && String(frame).includes(SERVER_EVENTS.messageNew)) return;
+      page.send(frame);
     });
   });
 
@@ -121,6 +128,9 @@ export async function controlNetwork(context: BrowserContext): Promise<Network> 
     restore: () => context.setOffline(false),
     loseCatchUps: () => {
       losingCatchUps = true;
+    },
+    loseBroadcasts: () => {
+      losingBroadcasts = true;
     },
   };
 }

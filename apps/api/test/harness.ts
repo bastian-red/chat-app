@@ -7,6 +7,15 @@
  * it only sets things up, so a failure in this file is a failure of the harness
  * and reads as one.
  */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  createServer,
+  connect as openSocket,
+  type AddressInfo,
+  type Socket as Tcp,
+} from 'node:net';
+import { join } from 'node:path';
 import { PrismaClient, PrismaMessagingRepository, prismaOptions } from '@chat/db';
 import { io, type Socket } from 'socket.io-client';
 import { mintServiceToken } from '@chat/shared/server';
@@ -178,4 +187,89 @@ export async function scratchChannel(label: string, memberIds: string[]): Promis
     },
   });
   return { id: channel.id };
+}
+
+export interface GatewayProcess {
+  child: ChildProcess;
+  url: string;
+  /** Everything it has printed so far. */
+  output: () => string;
+  /** Its exit code, once it has one. */
+  exited: Promise<number | null>;
+}
+
+/** One more gateway, for a test that has to break it. Resolves when it is listening. */
+export async function startGateway(
+  port: number,
+  env: Record<string, string> = {},
+): Promise<GatewayProcess> {
+  const child = spawn('node', [join(__dirname, '../../realtime/dist/main.js')], {
+    env: { ...process.env, PORT: String(port), ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  const exited = once(child, 'exit').then(([code]) => code as number | null);
+  const listening = new Promise<void>((resolve) => {
+    const read = (chunk: Buffer): void => {
+      output += chunk.toString();
+      if (output.includes('listening on')) resolve();
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+  });
+  await Promise.race([
+    listening,
+    exited.then((code) => {
+      throw new Error(`The gateway exited with ${String(code)}: ${output}`);
+    }),
+  ]);
+  return { child, url: `http://localhost:${String(port)}`, output: () => output, exited };
+}
+
+export interface RedisProxy {
+  url: string;
+  cut: () => Promise<void>;
+  restore: () => Promise<void>;
+}
+
+/**
+ * The real Redis, behind a port a test can close.
+ *
+ * To the gateway this is Redis going away: its connections drop and new ones are
+ * refused. The Redis every other test uses keeps running.
+ */
+export async function redisProxy(): Promise<RedisProxy> {
+  const target = new URL(process.env.REDIS_URL ?? 'redis://localhost:6385');
+  const open = new Set<Tcp>();
+  const server = createServer((client) => {
+    const upstream = openSocket(Number(target.port || 6379), target.hostname);
+    for (const socket of [client, upstream]) {
+      open.add(socket);
+      socket.on('error', () => socket.destroy());
+      socket.on('close', () => {
+        open.delete(socket);
+        client.destroy();
+        upstream.destroy();
+      });
+    }
+    client.pipe(upstream).pipe(client);
+  });
+  const listen = (port: number): Promise<void> =>
+    new Promise((resolve) => {
+      server.listen(port, resolve);
+    });
+  await listen(0);
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    url: `redis://localhost:${String(port)}`,
+    cut: () =>
+      new Promise((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+        for (const socket of open) socket.destroy();
+      }),
+    restore: () => listen(port),
+  };
 }

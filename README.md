@@ -228,7 +228,7 @@ docker compose -f infra/docker-compose.yml --profile app up -d --build
 Five lanes, different budgets.
 
 ```bash
-pnpm test                  # gate lane: 501 unit tests, no network, no database
+pnpm test                  # gate lane: 504 unit tests, no network, no database
 pnpm env:contract          # the environment contract, free and instant
 pnpm scan:invisible        # a character you cannot see is a bug you cannot review
 ./scripts/dev-smoke.sh     # boots the documented `pnpm dev` and asserts a live conversation
@@ -238,10 +238,10 @@ pnpm scan:invisible        # a character you cannot see is a bug you cannot revi
 
 | Lane        | Count     | What only it can prove                                                    |
 | ----------- | --------- | ------------------------------------------------------------------------- |
-| Unit        | 501       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
+| Unit        | 504       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
 | Environment | 1         | every name the code reads is declared and documented, in four directions  |
 | Dev smoke   | 1         | the README's own command produces a working, live app                     |
-| Integration | 57        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
+| Integration | 60        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
 | E2E         | 2 engines | the flows a person performs, two contexts at once, zero axe violations    |
 
 Three things this suite does deliberately:

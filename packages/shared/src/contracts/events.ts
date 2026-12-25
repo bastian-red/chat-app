@@ -291,6 +291,7 @@ export const readAckSchema = z.object({
   seq: readMarkerSchema,
 });
 
+/** Answers a join and every heartbeat. */
 export const joinAckSchema = z.object({
   /** The highest seq that exists, so the client knows what it is catching up to. */
   lastSeq: z.number().int().nonnegative(),

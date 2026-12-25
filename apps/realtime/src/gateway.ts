@@ -157,7 +157,15 @@ export function createGateway(deps: GatewayDeps): Gateway {
     cors: { origin: config.appBaseUrl, credentials: true },
   });
 
-  io.adapter(createAdapter(connections.pub, connections.sub));
+  const { outage } = connections;
+  io.adapter(
+    createAdapter(
+      outage.guard(connections.pub, ['publish']),
+      // Only what the adapter sends while closing. A subscribe that fails at startup must
+      // stop the process: a gateway without it never hears the others.
+      outage.guard(connections.sub, ['unsubscribe', 'punsubscribe']),
+    ),
+  );
 
   // The adapter's publisher, reused. It is the connection that is *not* in
   // subscriber mode, so ordinary commands work on it; `connections.sub` has
@@ -187,6 +195,20 @@ export function createGateway(deps: GatewayDeps): Gateway {
     inFlight.add(work);
     void work.finally(() => inFlight.delete(work));
     return work;
+  };
+
+  /**
+   * Presence and typing, which live in Redis and nowhere else.
+   *
+   * Never a reason to refuse an event: the message is stored and the join is allowed
+   * whether or not the roster can be written. The next heartbeat repairs the roster.
+   */
+  const bestEffort = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      outage.failed(error);
+    }
   };
 
   // --- handshake ------------------------------------------------------------
@@ -238,26 +260,41 @@ export function createGateway(deps: GatewayDeps): Gateway {
     };
 
     const rosterOf = async (channelId: string): Promise<Map<string, PresenceState>> => {
-      const roster = await presence.roster(channelId);
-      return new Map(roster.map((entry) => [entry.userId, entry.state]));
+      const states = new Map<string, PresenceState>();
+      await bestEffort(async () => {
+        for (const entry of await presence.roster(channelId)) states.set(entry.userId, entry.state);
+      });
+      return states;
     };
 
     /** Re-read the roster and tell everybody. Always the complete set. */
-    const publishPresence = async (channelId: string): Promise<void> => {
-      const roster = await presence.roster(channelId);
-      broadcast.presenceChanged(
-        channelId,
-        roster.map((entry) => ({
-          userId: entry.userId,
-          name: entry.name,
-          initials: entry.initials,
-          state: entry.state,
-        })),
-      );
-    };
+    const publishPresence = (channelId: string): Promise<void> =>
+      bestEffort(async () => {
+        const roster = await presence.roster(channelId);
+        broadcast.presenceChanged(
+          channelId,
+          roster.map((entry) => ({
+            userId: entry.userId,
+            name: entry.name,
+            initials: entry.initials,
+            state: entry.state,
+          })),
+        );
+      });
 
-    const publishTyping = async (channelId: string): Promise<void> => {
-      broadcast.typingChanged(channelId, await presence.typing(channelId));
+    const publishTyping = (channelId: string): Promise<void> =>
+      bestEffort(async () => {
+        broadcast.typingChanged(channelId, await presence.typing(channelId));
+      });
+
+    /** Take this connection off a channel's roster and typing set, and tell the others. */
+    const forget = async (channelId: string): Promise<void> => {
+      await bestEffort(async () => {
+        await presence.leave(channelId, socket.id);
+        await presence.stopTyping(channelId, user.id);
+      });
+      await publishPresence(channelId);
+      await publishTyping(channelId);
     };
 
     // --- channel.join -------------------------------------------------------
@@ -276,7 +313,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
             }
 
             await socket.join(channelRoom(channelId));
-            await presence.touch(channelId, socket.id, { userId: user.id, name: user.name });
+            await bestEffort(() =>
+              presence.touch(channelId, socket.id, { userId: user.id, name: user.name }),
+            );
 
             const view: ChannelView = await loadChannelView(repository, {
               channelId,
@@ -310,10 +349,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
           channelLeaveSchema,
           async ({ channelId }) => {
             await socket.leave(channelRoom(channelId));
-            await presence.leave(channelId, socket.id);
-            await presence.stopTyping(channelId, user.id);
-            await publishPresence(channelId);
-            await publishTyping(channelId);
+            await forget(channelId);
             return {};
           },
           ack,
@@ -383,7 +419,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
             // Typing stops when a message lands. Without this the indicator sits
             // there for TYPING_TTL_SECONDS after the sentence it was announcing
             // has already been read, which is a lie about who is mid-word.
-            await presence.stopTyping(input.channelId, user.id);
+            await bestEffort(() => presence.stopTyping(input.channelId, user.id));
             await publishTyping(input.channelId);
 
             return { message, duplicate: result.duplicate };
@@ -520,7 +556,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
             if (!can(member.role, 'typing.emit')) {
               throw new MessagingError('FORBIDDEN', 'You cannot type in that channel.');
             }
-            await presence.startTyping(channelId, { userId: user.id, name: user.name });
+            await bestEffort(() =>
+              presence.startTyping(channelId, { userId: user.id, name: user.name }),
+            );
             await publishTyping(channelId);
             return {};
           },
@@ -535,7 +573,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
         payload,
         typingPayloadSchema,
         async ({ channelId }) => {
-          await presence.stopTyping(channelId, user.id);
+          await bestEffort(() => presence.stopTyping(channelId, user.id));
           await publishTyping(channelId);
           return {};
         },
@@ -547,7 +585,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
 
     socket.on(
       CLIENT_EVENTS.presencePing,
-      (payload: unknown, ack?: (result: Ack<object>) => void) => {
+      (payload: unknown, ack?: (result: Ack<JoinAck>) => void) => {
         void answer(
           CLIENT_EVENTS.presencePing,
           payload,
@@ -557,17 +595,18 @@ export function createGateway(deps: GatewayDeps): Gateway {
             if (!can(member.role, 'presence.join')) {
               throw new MessagingError('FORBIDDEN', 'You are not in that channel.');
             }
-            await presence.touch(
-              channelId,
-              socket.id,
-              { userId: user.id, name: user.name },
-              activity,
+            await bestEffort(() =>
+              presence.touch(channelId, socket.id, { userId: user.id, name: user.name }, activity),
             );
             // Broadcast, not silent. A heartbeat is how somebody goes from `away`
             // back to `online`, and a roster nobody is told about is a roster
             // every client shows a stale version of until it happens to rejoin.
             await publishPresence(channelId);
-            return {};
+
+            // How far the channel has got, so a client whose broadcast was lost between
+            // two gateways finds out here. Nothing else tells it: its socket never dropped.
+            const channel = await repository.channel(channelId);
+            return { lastSeq: Math.max(0, (channel?.nextSeq ?? 1) - 1) };
           },
           ack,
         );
@@ -590,17 +629,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
           // exist.
           const channelId = channelIdFromRoom(room);
           if (channelId === null) continue;
-          try {
-            await presence.leave(channelId, socket.id);
-            await presence.stopTyping(channelId, user.id);
-            await publishPresence(channelId);
-            await publishTyping(channelId);
-          } catch (error) {
-            // A teardown failure must not become an unhandled rejection: this
-            // runs on the gateway, where that takes every other socket on the
-            // replica down with it. The TTL sweeps whatever this missed.
-            console.error('[realtime] presence cleanup failed', error);
-          }
+          // Never rejects, so it cannot take the other sockets of this replica down.
+          // The TTL sweeps whatever it missed.
+          await forget(channelId);
         }
       };
       void track(cleanup());

@@ -11,7 +11,7 @@ import {
   signIn,
   test,
 } from '../fixtures';
-import { realtimeBaseUrl } from '../playwright.config';
+import { apiBaseUrl, realtimeBaseUrl } from '../playwright.config';
 
 /** How many sockets the gateway is holding. */
 async function gatewaySockets(request: APIRequestContext): Promise<number> {
@@ -151,6 +151,83 @@ test.describe('two people in one channel', () => {
     await expect(theirs.getByText('New messages', { exact: true })).toHaveCount(0);
     await theirs.goto('/channels');
     await expect(unreadCount(theirs)).toHaveCount(0);
+
+    await other.close();
+  });
+
+  test('a message lost between two gateways appears without a reconnect', async ({
+    page,
+    browser,
+  }) => {
+    await signIn(page);
+    await openDemoChannel(page);
+
+    const other = await browser.newContext();
+    const network = await controlNetwork(other);
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs);
+
+    network.loseBroadcasts();
+    const body = `lost on the way ${String(Date.now())}`;
+    await sendAndStore(page, body);
+
+    // The next heartbeat says there is more. One goes out every ten seconds.
+    await expect(theirs.getByText(body)).toHaveCount(1, { timeout: 20_000 });
+    await expect(theirs.getByText('Live', { exact: true })).toBeVisible();
+
+    await other.close();
+  });
+
+  test('edits and deletions made while a reader is offline appear when they return', async ({
+    page,
+    browser,
+  }) => {
+    // Not in the demo channel: this leaves a tombstone, and other specs count those.
+    await signIn(page);
+    await openDemoChannel(page, 'Incidents');
+
+    const other = await browser.newContext();
+    const network = await controlNetwork(other);
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs, 'Incidents');
+
+    const stamp = String(Date.now());
+    await sendAndStore(page, `to edit ${stamp}`);
+    await sendAndStore(page, `to delete ${stamp}`);
+    await expect(theirs.getByText(stamp)).toHaveCount(2);
+    const tombstones = await theirs.getByText('This message was deleted').count();
+
+    await network.cut();
+    await expect(theirs.getByText('Reconnecting', { exact: true })).toBeVisible();
+
+    // Over REST: the page has no button for either.
+    const { token } = (await (await page.request.get('/api/socket-token')).json()) as {
+      token: string;
+    };
+    const channelId = new URL(page.url()).pathname.split('/').pop()!;
+    const headers = { authorization: `Bearer ${token}` };
+    const channel = `${apiBaseUrl}/channels/${channelId}`;
+    const { messages } = (await (await page.request.get(channel, { headers })).json()) as {
+      messages: { id: string; body: string }[];
+    };
+    const idOf = (body: string) => messages.find((message) => message.body === body)!.id;
+    const editing = idOf(`to edit ${stamp}`);
+    const deleting = idOf(`to delete ${stamp}`);
+    const edit = await page.request.patch(`${channel}/messages/${editing}`, {
+      headers,
+      data: { channelId, messageId: editing, body: `edited ${stamp}` },
+    });
+    const remove = await page.request.post(`${channel}/messages/${deleting}/delete`, {
+      headers,
+      data: { channelId, messageId: deleting },
+    });
+    expect([edit.ok(), remove.ok()]).toEqual([true, true]);
+    await expect(theirs.getByText(stamp)).toHaveText([`to edit ${stamp}`, `to delete ${stamp}`]);
+
+    await network.restore();
+
+    await expect(theirs.getByText(stamp)).toHaveText([`edited ${stamp}`], { timeout: 30_000 });
+    await expect(theirs.getByText('This message was deleted')).toHaveCount(tombstones + 1);
 
     await other.close();
   });

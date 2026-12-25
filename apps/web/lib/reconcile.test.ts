@@ -16,6 +16,7 @@ import {
   highestSeq,
   markFailed,
   reconcile,
+  refresh,
   replace,
   type Line,
   type PendingMessage,
@@ -283,5 +284,34 @@ describe('contiguousSeq', () => {
 
   it('ignores a line that is still being sent', () => {
     expect(contiguousSeq(addPending(list(4, 5), pending('c-6')))).toBe(5);
+  });
+});
+
+describe('refresh', () => {
+  const line = (message: Message): Line => ({ kind: 'stored', message });
+  const edited = (seq: number, at: string): Message => ({
+    ...stored(seq, undefined, `edited ${at}`),
+    editedAt: at,
+  });
+  const EARLY = '2026-08-10T10:00:00.000Z';
+  const LATE = '2026-08-10T11:00:00.000Z';
+
+  it('applies an edit and a deletion that were missed', () => {
+    const deleted = { ...stored(2), body: '', deletedAt: LATE };
+
+    const next = refresh([line(stored(1)), line(stored(2))], [edited(1, EARLY), deleted]);
+
+    expect(next).toEqual([line(edited(1, EARLY)), line(deleted)]);
+  });
+
+  it('keeps what is newer than the page it is given', () => {
+    const lines = [line(edited(1, LATE)), addPending([], pending('c-9'))[0]!];
+
+    expect(refresh(lines, [edited(1, EARLY)])).toEqual(lines);
+    expect(refresh(lines, [stored(1)])).toEqual(lines);
+  });
+
+  it('adds nothing', () => {
+    expect(refresh([line(stored(1))], [stored(1), stored(2)])).toHaveLength(1);
   });
 });

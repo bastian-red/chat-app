@@ -34,6 +34,7 @@ import { PrismaClient, pingDatabase, prismaOptions } from '@chat/db';
 import { Redis } from 'ioredis';
 
 import type { RealtimeConfig } from './config';
+import { RedisOutage } from './redis-outage';
 
 export class BootError extends Error {
   constructor(message: string) {
@@ -95,6 +96,7 @@ export interface Connections {
   pub: Redis;
   /** Receives them. In subscriber mode, and therefore useless for anything else. */
   sub: Redis;
+  outage: RedisOutage;
 }
 
 /**
@@ -115,17 +117,20 @@ export async function connect(config: RealtimeConfig): Promise<Connections> {
     // successfully against a Redis that is not there.
     enableOfflineQueue: false,
     lazyConnect: true,
+    // A Redis that keeps the connection and stops answering must not hold up the
+    // answer to somebody's message, which is already in Postgres.
+    commandTimeout: 2000,
   });
-  const sub = pub.duplicate();
+  const sub = pub.duplicate({
+    commandTimeout: undefined,
+    // ioredis subscribes again on its own after a reconnect, and drops that promise.
+    // With no limit it waits for Redis. With one it rejects, and that ends the process.
+    maxRetriesPerRequest: null,
+  });
 
   // Attached before `connect()`, not after: a connection that fails immediately
   // emits `error` synchronously enough to beat a listener added on the next line.
-  pub.on('error', (error) => {
-    console.error('[realtime] redis publisher error', error);
-  });
-  sub.on('error', (error) => {
-    console.error('[realtime] redis subscriber error', error);
-  });
+  const outage = new RedisOutage([pub, sub]);
 
   try {
     await Promise.all([pingDatabase(prisma), pub.connect(), sub.connect()]);
@@ -139,5 +144,5 @@ export async function connect(config: RealtimeConfig): Promise<Connections> {
     );
   }
 
-  return { prisma, pub, sub };
+  return { prisma, pub, sub, outage };
 }

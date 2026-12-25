@@ -45,9 +45,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       console.error('[api] redis error', error);
     });
 
-    this.broadcast = new ChannelBroadcast(new Emitter(this.client), {
-      // A failed emit must not fail a write that already committed. The row is in
-      // Postgres; a client that missed the frame notices the gap and catches up.
+    // The emitter drops the promise of every publish, and a rejection nobody handles
+    // ends the process. A failed one must not fail a write that already committed
+    // either: the row is in Postgres, and a client that missed it catches up.
+    const publisher = {
+      publish: (channel: string, message: string | Buffer): Promise<unknown> =>
+        this.client.publish(channel, message).catch((error: unknown) => {
+          console.error('[api] broadcast failed', error instanceof Error ? error.message : error);
+        }),
+    };
+    this.broadcast = new ChannelBroadcast(new Emitter(publisher), {
       onFailure: (event, error) => {
         console.error(`[api] broadcast failed for ${event}`, error);
       },

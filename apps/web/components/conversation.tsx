@@ -13,8 +13,9 @@
  *
  * **The gap detector.** `contiguousSeq` says how far this client has everything. When
  * a newer seq exists, frames were dropped -- a reconnect, a slow tab -- and it asks for
- * a `channel.catchup` from there. The newest seq comes from the messages and from the
- * join ack, because after a reconnect nothing newer may ever arrive. `complete: false`
+ * a `channel.catchup` from there. The newest seq comes from the messages, and from the
+ * answer to a join and to every heartbeat, because nothing newer may ever arrive after a
+ * reconnect, or after a message got lost between two gateways. `complete: false`
  * in the answer means the gap was wider than `CATCHUP_MAX_MESSAGES` and the correct
  * response is a channel reload, not a splice.
  *
@@ -40,6 +41,7 @@ import {
   highestSeq,
   markFailed,
   reconcile,
+  refresh,
   replace,
   type Line,
 } from '../lib/reconcile';
@@ -68,7 +70,7 @@ export function Conversation({ view, viewer }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [lastReadSeq, setLastReadSeq] = useState(view.lastReadSeq);
-  const [joinedAtSeq, setJoinedAtSeq] = useState(view.lastSeq);
+  const [serverSeq, setServerSeq] = useState(view.lastSeq);
 
   const socket = useChatSocket(true);
   const bottomRef = useRef<HTMLLIElement | null>(null);
@@ -80,12 +82,16 @@ export function Conversation({ view, viewer }: Props) {
     if (socket.state !== 'connected') return;
 
     void socket.send<JoinAck>(CLIENT_EVENTS.channelJoin, { channelId: view.id }).then((ack) => {
-      if (ack.ok) setJoinedAtSeq(ack.data.lastSeq);
+      if (ack.ok) setServerSeq(ack.data.lastSeq);
     });
 
     const offNew = socket.on(SERVER_EVENTS.messageNew, (payload: { message: Message }) => {
       if (payload.message.channelId !== view.id) return;
       setLines((current) => reconcile(current, payload.message));
+    });
+    const offState = socket.on(SERVER_EVENTS.channelState, (payload: ChannelView) => {
+      if (payload.id !== view.id) return;
+      setLines((current) => refresh(current, payload.messages));
     });
     const offUpdated = socket.on(SERVER_EVENTS.messageUpdated, (payload: { message: Message }) => {
       setLines((current) => replace(current, payload.message));
@@ -119,6 +125,7 @@ export function Conversation({ view, viewer }: Props) {
 
     return () => {
       offNew();
+      offState();
       offUpdated();
       offDeleted();
       offTyping();
@@ -132,7 +139,11 @@ export function Conversation({ view, viewer }: Props) {
     if (socket.state !== 'connected') return;
 
     const timer = setInterval(() => {
-      void socket.send(CLIENT_EVENTS.presencePing, { channelId: view.id, activity: 'viewing' });
+      void socket
+        .send<JoinAck>(CLIENT_EVENTS.presencePing, { channelId: view.id, activity: 'viewing' })
+        .then((ack) => {
+          if (ack.ok) setServerSeq(ack.data.lastSeq);
+        });
     }, HEARTBEAT_MS);
     return () => {
       clearInterval(timer);
@@ -142,7 +153,7 @@ export function Conversation({ view, viewer }: Props) {
   // --- the gap detector -----------------------------------------------------
 
   const contiguous = contiguousSeq(lines);
-  const newest = Math.max(highestSeq(lines), joinedAtSeq);
+  const newest = Math.max(highestSeq(lines), serverSeq);
 
   useEffect(() => {
     if (socket.state !== 'connected' || contiguous >= newest) return;

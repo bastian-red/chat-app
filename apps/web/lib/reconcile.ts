@@ -98,6 +98,22 @@ export function replace(lines: readonly Line[], message: Message): Line[] {
   return next;
 }
 
+/**
+ * Apply edits and deletions this client was not there to hear.
+ *
+ * Never backwards: a live update can arrive before the older page that a rejoin sends,
+ * and must win over it.
+ */
+export function refresh(lines: readonly Line[], messages: readonly Message[]): Line[] {
+  const changedAt = (message: Message): string => message.deletedAt ?? message.editedAt ?? '';
+  const latest = new Map(messages.map((message) => [message.id, message]));
+  return lines.map((line) => {
+    const message = line.kind === 'stored' ? latest.get(line.message.id) : undefined;
+    if (line.kind !== 'stored' || !message) return line;
+    return changedAt(message) > changedAt(line.message) ? { kind: 'stored', message } : line;
+  });
+}
+
 /** Add the optimistic line. */
 export function addPending(lines: readonly Line[], pending: PendingMessage): Line[] {
   return [...lines, pending];
