@@ -10,7 +10,7 @@
   // scripts/env-contract.mjs keeps these lists honest against .env.example and
   // against what the source actually reads.
 
-  // Feeds the cache key. Only variables that change what gets BUILT belong here,
+  // Feeds the cache key. Only variables that change the result of a task belong here,
   // and never a secret: turbo hashes the value, so a rotated credential would
   // invalidate every cached build and put the secret into the hash input.
   //
@@ -18,7 +18,18 @@
   // inlines them into the browser bundle. Changing where the browser thinks the
   // API and the socket server live genuinely changes the artifact, so a cached
   // build from the old value would be wrong.
-  "globalEnv": ["API_BASE_URL", "NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_REALTIME_URL", "NODE_ENV"],
+  //
+  // TZ is not application configuration, and is deliberately absent from .env.example.
+  // The tests format dates, so their result depends on it. It has to reach the tests,
+  // and it has to be in the cache key: otherwise `TZ=Pacific/Kiritimati pnpm test`
+  // right after `pnpm test` replays the first run and proves nothing.
+  "globalEnv": [
+    "API_BASE_URL",
+    "NEXT_PUBLIC_API_BASE_URL",
+    "NEXT_PUBLIC_REALTIME_URL",
+    "NODE_ENV",
+    "TZ"
+  ],
 
   // Reaches the process without entering the cache key: runtime wiring, ports,
   // credentials, operational tuning. Changing one of these must not force a
@@ -45,13 +56,6 @@
     "SEND_RETRY_ATTEMPTS",
     "SOCKET_EVENT_RATE_LIMIT",
     "SOCKET_MAX_PAYLOAD_BYTES",
-    // Not application configuration, and deliberately absent from .env.example.
-    // `packages/shared/src/time` formats every message timestamp and day divider
-    // against an explicit zone, and its tests pin TZ so a machine in Santiago and
-    // a runner in UTC agree on which day a message was sent. Without this line
-    // turbo strips TZ and `TZ=Pacific/Kiritimati pnpm test` would quietly run in
-    // the machine's own zone, passing while proving nothing.
-    "TZ",
     "TYPING_TTL_SECONDS",
     "UPLOAD_DIR",
     "UPLOAD_MAX_BYTES",

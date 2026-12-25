@@ -15,7 +15,6 @@
     "@chat/presence": "workspace:*",
     "@chat/sequencing": "workspace:*",
     "@chat/shared": "workspace:*",
-    "@prisma/client": "^7.10.1",
     "@socket.io/redis-adapter": "^8.3.0",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",

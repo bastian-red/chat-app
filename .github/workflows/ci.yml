@@ -85,9 +85,9 @@ jobs:
       - run: pnpm db:generate
       - name: Unit tests
         run: pnpm test
-      # The same suite, one variable different. TZ is in turbo.json's
-      # globalPassThroughEnv specifically so this line can reach the child
-      # process. `packages/shared/src/time` decides which calendar day a message
+      # The same suite, one variable different. TZ is in turbo.json's globalEnv, so
+      # it reaches the tests and turbo runs them again instead of replaying the
+      # step above from its cache. `packages/shared/src/time` decides which calendar day a message
       # was sent on, which is what the conversation's day dividers are drawn from,
       # and the only way to know that assumption holds is to run it somewhere that
       # is neither the author's zone nor the runner's. Kiritimati is UTC+14, about
