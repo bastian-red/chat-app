@@ -10,7 +10,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { CLIENT_EVENTS } from '@chat/shared';
+import {
+  expect,
+  test as base,
+  type BrowserContext,
+  type Page,
+  type WebSocketRoute,
+} from '@playwright/test';
 
 const SEED = readFileSync(join(__dirname, '..', 'packages', 'db', 'prisma', 'seed.ts'), 'utf8');
 
@@ -73,6 +80,49 @@ export async function asSecondPerson(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await signIn(page, SECOND_EMAIL, DEMO_PASSWORD);
   return page;
+}
+
+/** A connection to the gateway that a spec can break. */
+export interface Network {
+  cut: () => Promise<void>;
+  restore: () => Promise<void>;
+  /** The connection works, but requests for missed messages get lost. */
+  loseCatchUps: () => void;
+}
+
+/**
+ * Control one person's connection. Call it before their page opens.
+ *
+ * `setOffline` alone is not enough: it stops new connections and leaves an open
+ * WebSocket working, so messages keep arriving. This closes both ends of it too.
+ */
+export async function controlNetwork(context: BrowserContext): Promise<Network> {
+  const open = new Set<{ page: WebSocketRoute; gateway: WebSocketRoute }>();
+  let losingCatchUps = false;
+
+  await context.routeWebSocket(/\/socket\.io\//, (page) => {
+    const gateway = page.connectToServer();
+    open.add({ page, gateway });
+    page.onMessage((frame) => {
+      if (losingCatchUps && String(frame).includes(CLIENT_EVENTS.channelCatchUp)) return;
+      gateway.send(frame);
+    });
+  });
+
+  return {
+    cut: async () => {
+      await context.setOffline(true);
+      for (const { page, gateway } of open) {
+        await gateway.close();
+        await page.close();
+      }
+      open.clear();
+    },
+    restore: () => context.setOffline(false),
+    loseCatchUps: () => {
+      losingCatchUps = true;
+    },
+  };
 }
 
 export const test = base;

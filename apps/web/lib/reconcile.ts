@@ -145,6 +145,16 @@ export function highestSeq(lines: readonly Line[]): number {
 }
 
 /**
+ * The last seq before the first hole, or the highest one when there is no hole.
+ *
+ * What this client can claim to have read, and where a catch-up starts from.
+ */
+export function contiguousSeq(lines: readonly Line[]): number {
+  const gap = firstGap(lines);
+  return gap === null ? highestSeq(lines) : gap - 1;
+}
+
+/**
  * Whether the list has a hole in it.
  *
  * Returns the first missing seq, or null. The client asks for a catch-up from

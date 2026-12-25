@@ -55,7 +55,7 @@ product is those two disagreeing.
 | 2   | A message sent on `:4100` reaches a client on `:4101`   | `@socket.io/redis-adapter` over two separate processes               | deleting `io.adapter(...)` turns **5** integration specs red and leaves the other 45 green, including the concurrency proof        |
 | 3   | A resend after a dropped ack is not a second message    | `@@unique([channelId, clientMessageId])`, caught rather than avoided | the same client id sent twice **concurrently** yields one row; one answer carries `duplicate: true` and the same seq               |
 | 4   | The roster forgets somebody who stopped heartbeating    | a per-field timestamp in a Redis hash, swept on read                 | a client closes without leaving; the roster drops them within `PRESENCE_TTL_SECONDS`, against a real Redis                         |
-| 5   | A reconnect catches up with no gap and no duplicate     | `services/sequencing` + `channel.catchup`, bounded                   | a second browser context goes offline, three messages are sent, it comes back: all three arrive, each exactly once                 |
+| 5   | A reconnect catches up with no gap and no duplicate     | `services/sequencing` + `channel.catchup`, bounded                   | a second person's connection is closed, three messages are sent, it returns: all three appear in order, each once, none unread     |
 | 6   | Every state is legible with no colour perception at all | `presence-words.ts`, and words beside every dot                      | the gate lane asserts light `online` and `offline` are **the same pixel** (1.00 contrast), which is why the word carries the state |
 
 ## The one that is easy to fake
@@ -228,7 +228,7 @@ docker compose -f infra/docker-compose.yml --profile app up -d --build
 Five lanes, different budgets.
 
 ```bash
-pnpm test                  # gate lane: 498 unit tests, no network, no database
+pnpm test                  # gate lane: 501 unit tests, no network, no database
 pnpm env:contract          # the environment contract, free and instant
 pnpm scan:invisible        # a character you cannot see is a bug you cannot review
 ./scripts/dev-smoke.sh     # boots the documented `pnpm dev` and asserts a live conversation
@@ -238,10 +238,10 @@ pnpm scan:invisible        # a character you cannot see is a bug you cannot revi
 
 | Lane        | Count     | What only it can prove                                                    |
 | ----------- | --------- | ------------------------------------------------------------------------- |
-| Unit        | 498       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
+| Unit        | 501       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
 | Environment | 1         | every name the code reads is declared and documented, in four directions  |
 | Dev smoke   | 1         | the README's own command produces a working, live app                     |
-| Integration | 55        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
+| Integration | 57        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
 | E2E         | 2 engines | the flows a person performs, two contexts at once, zero axe violations    |
 
 Three things this suite does deliberately:

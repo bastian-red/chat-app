@@ -1,14 +1,39 @@
 import { CLIENT_EVENTS } from '@chat/shared';
+import type { APIRequestContext, Page } from '@playwright/test';
 
 import {
   DEMO_CHANNEL,
   SECOND_NAME,
   asSecondPerson,
+  controlNetwork,
   expect,
   openDemoChannel,
   signIn,
   test,
 } from '../fixtures';
+import { realtimeBaseUrl } from '../playwright.config';
+
+/** How many sockets the gateway is holding. */
+async function gatewaySockets(request: APIRequestContext): Promise<number> {
+  const health = (await (await request.get(`${realtimeBaseUrl}/health`)).json()) as {
+    connectedSockets: number;
+  };
+  return health.connectedSockets;
+}
+
+async function sendAndStore(page: Page, body: string): Promise<void> {
+  await page.getByRole('textbox', { name: 'Message' }).fill(body);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(
+    page.getByRole('listitem').filter({ hasText: body }).getByRole('time'),
+  ).toBeVisible();
+}
+
+const unreadCount = (page: Page) =>
+  page
+    .getByRole('listitem')
+    .filter({ hasText: DEMO_CHANNEL })
+    .getByLabel(/unread message/i);
 
 /**
  * Two people, two browser contexts, one conversation.
@@ -93,40 +118,67 @@ test.describe('two people in one channel', () => {
     await other.close();
   });
 
-  test('a reader who goes away and comes back catches up with no gap and no duplicate', async ({
+  test('messages sent while a reader is offline appear by themselves when they return', async ({
     page,
     browser,
+    request,
   }) => {
     await signIn(page);
     await openDemoChannel(page);
 
     const other = await browser.newContext();
+    const network = await controlNetwork(other);
     const theirs = await asSecondPerson(other);
     await openDemoChannel(theirs);
 
-    // The second person stops receiving. `context.setOffline` cuts the transport
-    // without closing the tab, which is what a train tunnel looks like: the page
-    // is still there and the socket is not.
-    await other.setOffline(true);
+    const connected = await gatewaySockets(request);
+    await network.cut();
+
+    // Gone for the reader and gone for the gateway.
+    await expect(theirs.getByText('Reconnecting', { exact: true })).toBeVisible();
+    await expect.poll(() => gatewaySockets(request)).toBe(connected - 1);
 
     const stamp = String(Date.now());
     const bodies = [`gap one ${stamp}`, `gap two ${stamp}`, `gap three ${stamp}`];
-    for (const body of bodies) {
-      await page.getByRole('textbox', { name: 'Message' }).fill(body);
-      await page.getByRole('button', { name: 'Send' }).click();
-      await expect(page.getByText(body)).toBeVisible();
-    }
+    for (const body of bodies) await sendAndStore(page, body);
+    await expect(theirs.getByText(stamp)).toHaveCount(0);
 
-    await other.setOffline(false);
+    await network.restore();
 
-    // All three, each exactly once. This is the assertion the reorder buffer and
-    // `channel.catchup` exist for: the reconnect delivers nothing by itself, so
-    // the only evidence of the hole is that the next seq is not the expected one,
-    // and the only repair is the catch-up the client asks for.
-    for (const body of bodies) {
-      await expect(theirs.getByText(body)).toBeVisible({ timeout: 30_000 });
-      await expect(theirs.getByText(body)).toHaveCount(1);
-    }
+    // Nobody writes again and nobody reloads: the reader's own page has to ask.
+    await expect(theirs.getByText(stamp)).toHaveText(bodies, { timeout: 30_000 });
+    // They are looking at the messages, so nothing is left unread.
+    await expect(theirs.getByText('New messages', { exact: true })).toHaveCount(0);
+    await theirs.goto('/channels');
+    await expect(unreadCount(theirs)).toHaveCount(0);
+
+    await other.close();
+  });
+
+  test('messages a reader never received stay unread', async ({ page, browser }) => {
+    await signIn(page);
+    await openDemoChannel(page);
+
+    const other = await browser.newContext();
+    const network = await controlNetwork(other);
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs);
+
+    await network.cut();
+    await expect(theirs.getByText('Reconnecting', { exact: true })).toBeVisible();
+    const stamp = String(Date.now());
+    await sendAndStore(page, `missed one ${stamp}`);
+    await sendAndStore(page, `missed two ${stamp}`);
+
+    network.loseCatchUps();
+    await network.restore();
+    await expect(theirs.getByText('Live', { exact: true })).toBeVisible({ timeout: 30_000 });
+    // This one arrives, above a hole of two. Reading it does not read the other two.
+    await sendAndStore(page, `arrived ${stamp}`);
+    await expect(theirs.getByText(stamp)).toHaveText([`arrived ${stamp}`]);
+
+    await theirs.goto('/channels');
+    await expect(unreadCount(theirs)).toHaveText('3');
 
     await other.close();
   });

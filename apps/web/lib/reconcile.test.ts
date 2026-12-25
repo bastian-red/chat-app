@@ -11,6 +11,7 @@ import type { Message } from '@chat/shared';
 
 import {
   addPending,
+  contiguousSeq,
   firstGap,
   highestSeq,
   markFailed,
@@ -264,5 +265,23 @@ describe('firstGap', () => {
     lines = addPending(lines, pending('c-next'));
 
     expect(firstGap(lines)).toBeNull();
+  });
+});
+
+describe('contiguousSeq', () => {
+  const list = (...numbers: number[]): Line[] =>
+    numbers.map((seq) => ({ kind: 'stored', message: stored(seq) }));
+
+  it('is the highest seq when nothing is missing', () => {
+    expect(contiguousSeq(list(4, 5, 6))).toBe(6);
+    expect(contiguousSeq([])).toBe(0);
+  });
+
+  it('stops before the first hole', () => {
+    expect(contiguousSeq(list(4, 5, 8, 11))).toBe(5);
+  });
+
+  it('ignores a line that is still being sent', () => {
+    expect(contiguousSeq(addPending(list(4, 5), pending('c-6')))).toBe(5);
   });
 });

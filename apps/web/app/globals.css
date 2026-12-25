@@ -544,6 +544,41 @@ time,
   border-bottom: 0;
 }
 
+.status-table td:last-child {
+  overflow-wrap: anywhere;
+}
+
+/* The detail goes under the other three on a phone. It is short while everything
+   works and a whole sentence when something does not, which is when it is read. */
+@media (max-width: 40rem) {
+  .status-table,
+  .status-table thead,
+  .status-table tbody {
+    display: block;
+  }
+
+  .status-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .status-table th,
+  .status-table td {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .status-table tr > :nth-child(3) {
+    padding-right: 0;
+  }
+
+  .status-table tr > :last-child {
+    grid-column: 1 / -1;
+    padding: var(--s-1) 0 var(--s-3);
+  }
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -569,6 +604,7 @@ time,
 
 .endpoint {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* ==========================================================================
@@ -576,6 +612,15 @@ time,
    ========================================================================== */
 
 .shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--bg);
+}
+
+/* Only around a conversation. Any other page is as long as its content, and with
+   this rule on it the end of a long one could not be reached. */
+.shell:has(.conversation) {
   /* `height`, not `min-height`, and `overflow: hidden` beside it.
      With `min-height` the grid rows are free to exceed the viewport, so the
      document scrolls instead of the message list, and the header, the roster and
@@ -584,9 +629,6 @@ time,
      makes `.messages` the scroll container rather than `<body>`. */
   height: 100dvh;
   overflow: hidden;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  background: var(--bg);
 }
 
 .shell-header {

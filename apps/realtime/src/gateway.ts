@@ -181,6 +181,14 @@ export function createGateway(deps: GatewayDeps): Gateway {
 
   const limiters = new SocketLimiters(config.socketEventRateLimit);
 
+  /** Work that still needs Postgres or Redis. `close` waits for it. */
+  const inFlight = new Set<Promise<unknown>>();
+  const track = <T>(work: Promise<T>): Promise<T> => {
+    inFlight.add(work);
+    void work.finally(() => inFlight.delete(work));
+    return work;
+  };
+
   // --- handshake ------------------------------------------------------------
 
   io.use((socket, next) => {
@@ -573,7 +581,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     // nothing and every roster would keep a dead entry for a full TTL.
     socket.on('disconnecting', () => {
       const rooms = [...socket.rooms];
-      void (async () => {
+      const cleanup = async (): Promise<void> => {
         for (const room of rooms) {
           // `channelIdFromRoom`, never a `startsWith` here. Socket.io puts every
           // socket into a room named after its own id, and every authenticated
@@ -594,7 +602,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
             console.error('[realtime] presence cleanup failed', error);
           }
         }
-      })();
+      };
+      void track(cleanup());
     });
 
     socket.on('disconnect', () => {
@@ -619,7 +628,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       handler: (input: TPayload) => Promise<TResult>,
       ack?: (result: Ack<TResult>) => void,
     ): Promise<void> {
-      const result = await dispatch(event, payload, schema, handler, deps);
+      const result = await track(dispatch(event, payload, schema, handler, deps));
       if (typeof ack === 'function') {
         ack(result);
         return;
@@ -648,6 +657,10 @@ export function createGateway(deps: GatewayDeps): Gateway {
           resolve();
         });
       });
+      // Closing the sockets does not stop the joins they had started, and it starts a
+      // presence cleanup for each one. Both still publish to Redis, and a publish on a
+      // closed connection rejects inside the adapter, which ends the process with 1.
+      while (inFlight.size > 0) await Promise.allSettled(inFlight);
     },
   };
 }

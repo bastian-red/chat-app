@@ -11,11 +11,12 @@
  * stored message when the ack or the broadcast arrives. The id is what makes a
  * retry after a dropped ack return the original row rather than posting twice.
  *
- * **The gap detector.** `firstGap` is recomputed after every arrival. A hole means
- * frames were dropped -- a reconnect, a slow tab -- and the client asks for a
- * `channel.catchup` from the seq below the hole. `complete: false` in the answer
- * means the gap was wider than `CATCHUP_MAX_MESSAGES` and the correct response is
- * a channel reload, not a splice.
+ * **The gap detector.** `contiguousSeq` says how far this client has everything. When
+ * a newer seq exists, frames were dropped -- a reconnect, a slow tab -- and it asks for
+ * a `channel.catchup` from there. The newest seq comes from the messages and from the
+ * join ack, because after a reconnect nothing newer may ever arrive. `complete: false`
+ * in the answer means the gap was wider than `CATCHUP_MAX_MESSAGES` and the correct
+ * response is a channel reload, not a splice.
  *
  * **Day dividers against the reader's stored zone**, not the browser's. Two people
  * in Madrid and Santiago reading one conversation must each see their own day
@@ -30,12 +31,12 @@
 import { CLIENT_EVENTS, SERVER_EVENTS } from '@chat/shared';
 import { formatDay, formatTimeOfDay, today } from '@chat/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChannelView, Message, MessageSendAck } from '@chat/shared';
+import type { ChannelView, JoinAck, Message, MessageSendAck } from '@chat/shared';
 
 import { PresenceChip } from './presence-chip';
 import {
   addPending,
-  firstGap,
+  contiguousSeq,
   highestSeq,
   markFailed,
   reconcile,
@@ -67,6 +68,7 @@ export function Conversation({ view, viewer }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [lastReadSeq, setLastReadSeq] = useState(view.lastReadSeq);
+  const [joinedAtSeq, setJoinedAtSeq] = useState(view.lastSeq);
 
   const socket = useChatSocket(true);
   const bottomRef = useRef<HTMLLIElement | null>(null);
@@ -77,7 +79,9 @@ export function Conversation({ view, viewer }: Props) {
   useEffect(() => {
     if (socket.state !== 'connected') return;
 
-    void socket.send(CLIENT_EVENTS.channelJoin, { channelId: view.id });
+    void socket.send<JoinAck>(CLIENT_EVENTS.channelJoin, { channelId: view.id }).then((ack) => {
+      if (ack.ok) setJoinedAtSeq(ack.data.lastSeq);
+    });
 
     const offNew = socket.on(SERVER_EVENTS.messageNew, (payload: { message: Message }) => {
       if (payload.message.channelId !== view.id) return;
@@ -137,16 +141,16 @@ export function Conversation({ view, viewer }: Props) {
 
   // --- the gap detector -----------------------------------------------------
 
-  useEffect(() => {
-    if (socket.state !== 'connected') return;
+  const contiguous = contiguousSeq(lines);
+  const newest = Math.max(highestSeq(lines), joinedAtSeq);
 
-    const gap = firstGap(lines);
-    if (gap === null) return;
+  useEffect(() => {
+    if (socket.state !== 'connected' || contiguous >= newest) return;
 
     void (async () => {
       const ack = await socket.send<{ messages: Message[]; complete: boolean }>(
         CLIENT_EVENTS.channelCatchUp,
-        { channelId: view.id, afterSeq: gap - 1 },
+        { channelId: view.id, afterSeq: contiguous },
       );
       if (!ack.ok) {
         if (ack.error.code === 'TOO_FAR_BEHIND') {
@@ -164,26 +168,25 @@ export function Conversation({ view, viewer }: Props) {
       }
       setLines((current) => ack.data.messages.reduce(reconcile, current));
     })();
-  }, [lines, socket, socket.state, view.id]);
+  }, [contiguous, newest, socket, socket.state, view.id]);
 
   // --- the read marker ------------------------------------------------------
 
-  const highest = highestSeq(lines);
-
+  // Up to the first hole, not past it: what never arrived has not been read.
   useEffect(() => {
-    if (socket.state !== 'connected' || highest <= lastReadSeq) return;
+    if (socket.state !== 'connected' || contiguous <= lastReadSeq) return;
 
     void (async () => {
       const ack = await socket.send<{ seq: number }>(CLIENT_EVENTS.messageRead, {
         channelId: view.id,
-        seq: highest,
+        seq: contiguous,
       });
       // What the server stored, which can be lower than what was asked for. The
       // marker only moves forward, so a stale tab corrects itself here rather
       // than rolling anybody's marker back.
       if (ack.ok) setLastReadSeq(ack.data.seq);
     })();
-  }, [highest, lastReadSeq, socket, socket.state, view.id]);
+  }, [contiguous, lastReadSeq, socket, socket.state, view.id]);
 
   // Scrolled after every arrival, not on a timer. `block: 'end'` rather than
   // `scrollTop = scrollHeight` so a reader who has scrolled up is not yanked back
