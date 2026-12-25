@@ -56,10 +56,13 @@ test.describe('channels', () => {
     const other = await browser.newContext();
     const theirs = await asSecondPerson(other);
     await openDemoChannel(theirs);
-    await theirs
-      .getByRole('textbox', { name: 'Message' })
-      .fill(`unread probe ${String(Date.now())}`);
+    const body = `unread probe ${String(Date.now())}`;
+    await theirs.getByRole('textbox', { name: 'Message' }).fill(body);
     await theirs.getByRole('button', { name: 'Send' }).click();
+    // The list is drawn once, so the message has to be stored before it loads.
+    await expect(
+      theirs.getByRole('listitem').filter({ hasText: body }).getByRole('time'),
+    ).toBeVisible();
 
     await page.goto('/channels');
 
@@ -80,13 +83,16 @@ test.describe('channels', () => {
     const other = await browser.newContext();
     const theirs = await asSecondPerson(other);
     await openDemoChannel(theirs);
+    const body = `@anaruiz mention probe ${String(Date.now())}`;
     // `@anaruiz`, not `@Ana Ruiz`. `handleOf` lowercases the name and collapses
     // every non-alphanumeric out of it, and mentions resolve against the
     // channel's membership rather than against every user in the database.
-    await theirs
-      .getByRole('textbox', { name: 'Message' })
-      .fill(`@anaruiz mention probe ${String(Date.now())}`);
+    await theirs.getByRole('textbox', { name: 'Message' }).fill(body);
     await theirs.getByRole('button', { name: 'Send' }).click();
+    // The list is drawn once, so the message has to be stored before it loads.
+    await expect(
+      theirs.getByRole('listitem').filter({ hasText: body }).getByRole('time'),
+    ).toBeVisible();
 
     await page.goto('/channels');
 
