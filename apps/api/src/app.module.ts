@@ -51,6 +51,7 @@ import { UploadsService } from './uploads/uploads.service';
       inject: [API_CONFIG, RedisService],
       useFactory: (config: ApiConfig, redis: RedisService) => ({
         throttlers: throttlers(config),
+        errorMessage: 'Too many requests. Wait a few minutes and try again.',
         // The same connection the broadcast emitter uses. A second one would be a
         // second thing to fail and a second error listener to forget.
         storage: new FallbackThrottlerStorage(new ThrottlerStorageRedisService(redis.client)),

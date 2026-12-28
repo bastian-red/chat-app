@@ -133,6 +133,7 @@ export RATE_LIMIT_GLOBAL=100000
 # general one is not a limit. Raising both to the same number here would be the
 # lane weakening a check instead of the check doing its job.
 export RATE_LIMIT_AUTH=90000
+export RATE_LIMIT_ACCOUNT=90000
 export SOCKET_EVENT_RATE_LIMIT=100000
 
 # Same /dev/tcp probe as scripts/dev.sh.

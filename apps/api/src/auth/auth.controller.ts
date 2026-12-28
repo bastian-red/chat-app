@@ -47,7 +47,7 @@ export class AuthController {
   }
 
   @Public()
-  @Budget('auth')
+  @Budget('sign-in')
   @Post('sign-in')
   signIn(@Body(new ZodPipe(signInSchema)) input: SignInInput): Promise<SessionUser> {
     return this.auth.signIn(input);

@@ -17,11 +17,12 @@
  * and the failure is a 500 with no useful message.
  */
 import { sessionUserSchema, signInSchema, type SessionUser } from '@chat/shared';
+import { visitorHeaders } from '@chat/shared/server';
 import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 
 import { ApiError, apiFetch } from './lib/api';
-import { clientAddress } from './lib/client-address';
+import { authSecret } from './lib/config';
 
 /** Not a wrong password. The form reads `code`, and tells the person to wait instead. */
 class SignInUnavailable extends CredentialsSignin {
@@ -46,6 +47,8 @@ async function verifyCredentials(
   const parsed = signInSchema.safeParse(raw);
   if (!parsed.success) return null;
 
+  // Signed, so the API counts the attempt against this visitor and not this server.
+  const visitor = request ? visitorHeaders(request.headers, authSecret()) : {};
   try {
     // A token has to be minted to call the API at all, and there is no session
     // yet, so this call is made as nobody: the sign-in route is `@Public()` and
@@ -54,7 +57,7 @@ async function verifyCredentials(
       { id: 'anonymous', email: parsed.data.email, name: 'anonymous' },
       '/auth/sign-in',
       sessionUserSchema,
-      { method: 'POST', body: parsed.data, clientAddress: clientAddress(request) },
+      { method: 'POST', body: parsed.data, headers: visitor },
     );
   } catch (error) {
     // A 401 is a wrong password and is not worth a log line. Anything else is the

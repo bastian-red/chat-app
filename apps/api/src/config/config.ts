@@ -48,6 +48,8 @@ export interface ApiConfig {
   uploadMaxBytes: number;
   rateLimitGlobal: number;
   rateLimitAuth: number;
+  /** Sign-ins to one account, from anywhere, per fifteen minutes. */
+  rateLimitAccount: number;
 }
 
 export class ConfigError extends Error {
@@ -73,6 +75,7 @@ const ENV_NAMES: Record<string, string> = {
   uploadMaxBytes: 'UPLOAD_MAX_BYTES',
   rateLimitGlobal: 'RATE_LIMIT_GLOBAL',
   rateLimitAuth: 'RATE_LIMIT_AUTH',
+  rateLimitAccount: 'RATE_LIMIT_ACCOUNT',
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -99,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     uploadMaxBytes: positiveInt,
     rateLimitGlobal: positiveInt,
     rateLimitAuth: positiveInt,
+    rateLimitAccount: positiveInt.default(20),
   });
 
   const parsed = schema.safeParse({
@@ -116,6 +120,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     uploadMaxBytes: env.UPLOAD_MAX_BYTES,
     rateLimitGlobal: env.RATE_LIMIT_GLOBAL,
     rateLimitAuth: env.RATE_LIMIT_AUTH,
+    rateLimitAccount: env.RATE_LIMIT_ACCOUNT,
   });
 
   if (!parsed.success) {

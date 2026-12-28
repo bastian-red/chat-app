@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 const REASONS: Record<string, string> = {
-  too_many: 'Too many attempts. Wait a minute and try again.',
+  too_many: 'Too many attempts. Wait a few minutes and try again.',
   unavailable: 'The server is not answering. Try again in a moment.',
 };
 

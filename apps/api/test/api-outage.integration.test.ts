@@ -74,8 +74,8 @@ describe('the API during an outage', () => {
 
     const address = '10.9.9.9';
     const statuses: number[] = [];
-    for (let i = 0; i < 6; i += 1) statuses.push((await signIn(address)).status);
-    expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
+    for (let i = 0; i < 11; i += 1) statuses.push((await signIn(address)).status);
+    expect(statuses).toEqual([...Array<number>(10).fill(401), 429]);
 
     expect(api.output().match(/Redis is not answering/g)).toHaveLength(1);
     expect(api.output()).not.toMatch(/unhandled|broadcast failed/);

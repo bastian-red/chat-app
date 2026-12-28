@@ -35,6 +35,10 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
       // connection is up and replays them, which would let a health check pass
       // against a Redis that is not there.
       enableOfflineQueue: false,
+      // A command cut off by a drop is retried once, not for ten seconds.
+      maxRetriesPerRequest: 1,
+      // Not sent again later either: by then the caller has been told that it failed.
+      autoResendUnfulfilledCommands: false,
       lazyConnect: true,
       // A Redis that accepts commands and never answers must not hold a request open.
       commandTimeout: 2_000,
