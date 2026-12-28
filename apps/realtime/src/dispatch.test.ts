@@ -106,6 +106,17 @@ describe('dispatch', () => {
   });
 
   describe('a bad payload', () => {
+    it('refuses a NUL character, which Postgres cannot store', async () => {
+      const result = await dispatch(
+        'message.send',
+        { channelId: 'c1', body: 'a\0b' },
+        schema,
+        () => Promise.resolve({}),
+        deps(),
+      );
+      expect(result).toMatchObject({ ok: false, error: { code: 'INVALID' } });
+    });
+
     it('answers INVALID', async () => {
       const result = await dispatch(
         'message.send',

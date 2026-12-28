@@ -327,6 +327,12 @@ export class InMemoryMessagingRepository implements MessagingRepository {
       .slice(0, query.limit);
   }
 
+  async changed(query: ForwardQuery): Promise<MessageRow[]> {
+    return (await this.forward({ ...query, limit: Number.POSITIVE_INFINITY }))
+      .filter((message) => message.editedAt !== null || message.deletedAt !== null)
+      .slice(0, query.limit);
+  }
+
   async channelsFor(userId: string): Promise<{ channel: ChannelRow; member: MemberRow }[]> {
     const out: { channel: ChannelRow; member: MemberRow }[] = [];
     for (const [channelId, members] of this.membersByChannel) {

@@ -12,8 +12,10 @@ import type { Message } from '@chat/shared';
 import {
   addPending,
   contiguousSeq,
+  discard,
   firstGap,
   highestSeq,
+  lowestSeq,
   markFailed,
   reconcile,
   refresh,
@@ -190,10 +192,28 @@ describe('markFailed', () => {
     let lines = addPending([], pending('c-1'));
     lines = addPending(lines, pending('c-2'));
 
-    const next = markFailed(lines, 'c-1');
+    const next = markFailed(lines, 'c-1', 'No answer.');
 
-    expect(next[0]).toMatchObject({ clientMessageId: 'c-1', failed: true });
-    expect(next[1]).not.toHaveProperty('failed', true);
+    expect(next[0]).toMatchObject({ clientMessageId: 'c-1', failed: 'No answer.' });
+    expect(next[1]).not.toHaveProperty('failed');
+  });
+
+  it('clears the mark when the line is sent again, and discards only that line', () => {
+    const lines = [...addPending([], pending('c-1')), ...addPending([], pending('c-2'))];
+    const failed = markFailed(lines, 'c-1', 'No answer.');
+
+    expect(markFailed(failed, 'c-1', undefined)[0]).toMatchObject({ failed: undefined });
+    expect(discard(failed, 'c-1')).toEqual([lines[1]]);
+  });
+});
+
+describe('lowestSeq', () => {
+  it('is where the earlier messages end, and null when there are none', () => {
+    expect(lowestSeq([])).toBeNull();
+    expect(lowestSeq(addPending([], pending('c-1')))).toBeNull();
+    expect(lowestSeq([stored(7), stored(8)].map((message) => ({ kind: 'stored', message })))).toBe(
+      7,
+    );
   });
 });
 

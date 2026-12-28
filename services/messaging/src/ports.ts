@@ -193,6 +193,8 @@ export interface MessagingRepository {
   members(channelId: string): Promise<MemberRow[]>;
   history(query: HistoryQuery): Promise<MessageRow[]>;
   forward(query: ForwardQuery): Promise<MessageRow[]>;
+  /** Like `forward`, but only the messages that were edited or deleted after they were sent. */
+  changed(query: ForwardQuery): Promise<MessageRow[]>;
   channelsFor(userId: string): Promise<{ channel: ChannelRow; member: MemberRow }[]>;
   /** Everyone in a DM channel other than `userId`, for its label. */
   counterparts(channelId: string, userId: string): Promise<MemberRow[]>;

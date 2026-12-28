@@ -131,12 +131,14 @@ test.describe('two people in one channel', () => {
     const theirs = await asSecondPerson(other);
     await openDemoChannel(theirs);
 
-    const connected = await gatewaySockets(request);
+    // Two people, two sockets. Waited for and not sampled: a page that has just
+    // changed channel holds its old socket for a moment more.
+    await expect.poll(() => gatewaySockets(request)).toBe(2);
     await network.cut();
 
     // Gone for the reader and gone for the gateway.
     await expect(theirs.getByText('Reconnecting', { exact: true })).toBeVisible();
-    await expect.poll(() => gatewaySockets(request)).toBe(connected - 1);
+    await expect.poll(() => gatewaySockets(request)).toBe(1);
 
     const stamp = String(Date.now());
     const bodies = [`gap one ${stamp}`, `gap two ${stamp}`, `gap three ${stamp}`];
@@ -200,7 +202,7 @@ test.describe('two people in one channel', () => {
     await network.cut();
     await expect(theirs.getByText('Reconnecting', { exact: true })).toBeVisible();
 
-    // Over REST: the page has no button for either.
+    // Over REST, so that this test is about what the other reader sees.
     const { token } = (await (await page.request.get('/api/socket-token')).json()) as {
       token: string;
     };
@@ -229,6 +231,155 @@ test.describe('two people in one channel', () => {
     await expect(theirs.getByText(stamp)).toHaveText([`edited ${stamp}`], { timeout: 30_000 });
     await expect(theirs.getByText('This message was deleted')).toHaveCount(tombstones + 1);
 
+    await other.close();
+  });
+
+  test('an old message edited while a reader is offline is right when they return', async ({
+    page,
+    browser,
+  }) => {
+    await signIn(page);
+    await openDemoChannel(page);
+
+    const other = await browser.newContext();
+    const network = await controlNetwork(other);
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs);
+
+    // Further back than the page of history that a join answers with.
+    const list = theirs.getByRole('list', { name: 'Conversation' });
+    const earlier = theirs.getByRole('button', { name: 'Show earlier messages' });
+    while (await earlier.isVisible()) {
+      const before = await list.getByRole('time').count();
+      await earlier.click();
+      await expect.poll(() => list.getByRole('time').count()).toBeGreaterThan(before);
+    }
+    const channelId = new URL(page.url()).pathname.split('/').pop()!;
+    const { token } = (await (await page.request.get('/api/socket-token')).json()) as {
+      token: string;
+    };
+    const headers = { authorization: `Bearer ${token}` };
+    const messagesUrl = `${apiBaseUrl}/channels/${channelId}/messages`;
+    const oldest = (await (
+      await page.request.get(`${messagesUrl}?beforeSeq=4`, { headers })
+    ).json()) as { messages: { id: string; seq: number }[] };
+    const target = oldest.messages.find((message) => message.seq === 3)!;
+
+    await network.cut();
+    await expect(theirs.getByText('Reconnecting', { exact: true })).toBeVisible();
+    const body = `rewritten ${String(Date.now())}`;
+    const edit = await page.request.patch(`${messagesUrl}/${target.id}`, {
+      headers,
+      data: { channelId, messageId: target.id, body },
+    });
+    expect(edit.ok()).toBe(true);
+    await expect(theirs.getByText(body)).toHaveCount(0);
+
+    await network.restore();
+    await expect(theirs.getByText(body)).toHaveCount(1, { timeout: 30_000 });
+    // In its place, near the top, and not added at the end.
+    await expect(
+      list
+        .getByRole('listitem')
+        .filter({ has: theirs.getByRole('time') })
+        .nth(2),
+    ).toContainText(body);
+    await other.close();
+  });
+
+  test('a message that could not be sent can be sent again, once, or thrown away', async ({
+    browser,
+  }) => {
+    const mine = await browser.newContext();
+    const network = await controlNetwork(mine);
+    const page = await asSecondPerson(mine);
+    await openDemoChannel(page);
+    await network.cut();
+    await expect(page.getByText('Reconnecting', { exact: true })).toBeVisible();
+
+    const stamp = String(Date.now());
+    const line = (text: string) => page.getByRole('listitem').filter({ hasText: text });
+    for (const body of [`keep ${stamp}`, `throw away ${stamp}`]) {
+      await page.getByRole('textbox', { name: 'Message' }).fill(body);
+      await page.getByRole('button', { name: 'Send' }).click();
+    }
+    await expect(line(`throw away ${stamp}`).getByText(/^Not sent/)).toBeVisible({
+      timeout: 20_000,
+    });
+    await line(`throw away ${stamp}`).getByRole('button', { name: 'Discard' }).click();
+
+    await network.restore();
+    await expect(page.getByText('Live', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await line(`keep ${stamp}`).getByRole('button', { name: 'Try again' }).click();
+    await expect(line(`keep ${stamp}`).getByRole('time')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText(stamp)).toHaveText([`keep ${stamp}`]);
+    await mine.close();
+  });
+
+  test('a reader who scrolled up keeps their place', async ({ page, browser }) => {
+    await signIn(page);
+    await openDemoChannel(page);
+    const list = page.getByRole('list', { name: 'Conversation' });
+    const top = () => list.evaluate((el) => el.scrollTop);
+    const end = () => list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await expect.poll(end).toBeLessThan(2);
+
+    // Earlier messages go above, and the line being read stays where it was.
+    await list.evaluate((el) => el.scrollTo(0, 0));
+    const first = list
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('time') })
+      .first();
+    const line = page.locator(
+      `time[datetime="${(await first.getByRole('time').getAttribute('datetime'))!}"]`,
+    );
+    const before = (await line.boundingBox())!.y;
+    await page.getByRole('button', { name: 'Show earlier messages' }).click();
+    await expect.poll(top).toBeGreaterThan(200);
+    expect(Math.abs((await line.boundingBox())!.y - before)).toBeLessThan(60);
+
+    const other = await browser.newContext();
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs);
+    const place = await top();
+    const body = `below ${String(Date.now())}`;
+    await sendAndStore(theirs, body);
+
+    const jump = page.getByRole('button', { name: 'New messages below' });
+    await expect(jump).toBeVisible({ timeout: 15_000 });
+    expect(await top()).toBe(place);
+    await jump.click();
+    await expect(page.getByText(body)).toBeInViewport();
+    await expect(jump).toHaveCount(0);
+    await other.close();
+  });
+
+  test('opens at the first unread message, and says when another channel needs the reader', async ({
+    page,
+    browser,
+  }) => {
+    // Not in the seeded conversation: this many messages would push it off the first page.
+    await signIn(page);
+    await openDemoChannel(page, 'Incidents');
+    await page.goto('/channels');
+
+    const other = await browser.newContext();
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs, 'Incidents');
+    const stamp = String(Date.now());
+    for (let i = 1; i <= 25; i += 1) await sendAndStore(theirs, `unread ${String(i)} of ${stamp}`);
+
+    await openDemoChannel(page, 'Incidents');
+    await expect(page.getByText('New messages', { exact: true })).toBeInViewport();
+    await expect(page.getByText(`unread 1 of ${stamp}`)).toBeInViewport();
+    await expect(page.getByText(`unread 25 of ${stamp}`)).not.toBeInViewport();
+
+    await openDemoChannel(page);
+    await sendAndStore(theirs, `@anaruiz look here ${stamp}`);
+    await page.getByRole('link', { name: 'Somebody mentioned you in another channel' }).click();
+    await expect(page.getByRole('heading', { name: 'Channels' })).toBeVisible();
     await other.close();
   });
 

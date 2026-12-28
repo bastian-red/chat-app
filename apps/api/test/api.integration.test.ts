@@ -199,6 +199,34 @@ describe('auth', () => {
     await prisma.user.deleteMany({ where: { email } });
   });
 
+  it.each([
+    ['spaces', '   '],
+    ['a no-break space', '\u00a0'],
+    ['a zero-width space', '\u200b'],
+    ['a Hangul filler', '\u3164'],
+    ['a NUL character', 'New\0Person'],
+  ])('refuses a name made of %s, and names the field', async (_kind, name) => {
+    const email = `blank-name-${Date.now()}@chat.test`;
+    const response = await post('/auth/register', {
+      email,
+      password: 'a-long-enough-password',
+      name,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'INVALID', fields: ['name'] });
+    expect(await prisma.user.count({ where: { email } })).toBe(0);
+  });
+
+  it('still signs in an account that already has such a name', async () => {
+    const account = { email: 'older-blank@chat.test', password: 'a-long-enough-password' };
+    await post('/auth/register', { ...account, name: 'Before' });
+    await prisma.user.update({ where: { email: account.email }, data: { name: '\u200b' } });
+
+    expect((await post('/auth/sign-in', account)).status).toBe(201);
+    await prisma.user.delete({ where: { email: account.email } });
+  });
+
   it('signs in with the seeded password', async () => {
     const response = await post('/auth/sign-in', { email: ana.email, password: DEMO_PASSWORD });
 

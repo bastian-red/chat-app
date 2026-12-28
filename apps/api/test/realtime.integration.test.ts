@@ -13,10 +13,10 @@
  * presence expiring through a real Redis TTL, the typing set, the catch-up bound,
  * and the handshake refusing a token it cannot verify.
  */
-import { CLIENT_EVENTS, SERVER_EVENTS } from '@chat/shared';
+import { CLIENT_EVENTS, SERVER_EVENTS, type Changes } from '@chat/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { isDuplicateClientMessage, isSeqCollision } from '@chat/db';
-import { sendMessage } from '@chat/messaging';
+import { deleteMessage, editMessage, sendMessage } from '@chat/messaging';
 import type { Socket } from 'socket.io-client';
 
 import {
@@ -339,6 +339,75 @@ describe('catch-up', () => {
 
     expect(result.complete).toBe(false);
     expect(result.messages).toHaveLength(max);
+  });
+});
+
+describe('changes to messages already received', () => {
+  let ana: Person;
+  let channelId: string;
+  const max = Number(process.env.CATCHUP_MAX_MESSAGES ?? '200');
+
+  const changes = async (socket: Socket, afterSeq: number) =>
+    expectOk(
+      await emit<Changes>(socket, CLIENT_EVENTS.channelChanges, { channelId, afterSeq }),
+      'changes',
+    );
+
+  beforeAll(async () => {
+    ana = await person('ana@chat.test');
+    channelId = (await scratchChannel('changes', [ana.id])).id;
+    const count = max + 60;
+    await prisma.message.createMany({
+      data: Array.from({ length: count }, (_, index) => ({
+        channelId,
+        seq: index + 1,
+        authorId: ana.id,
+        clientMessageId: `changes-${String(index).padStart(4, '0')}`,
+        body: `line ${String(index + 1)}`,
+      })),
+    });
+    await prisma.channel.update({ where: { id: channelId }, data: { nextSeq: count + 1 } });
+  });
+
+  afterAll(async () => {
+    await prisma.channel.deleteMany({ where: { id: channelId } });
+  });
+
+  it('returns only the edited and deleted ones, however far back they are', async () => {
+    const at = async (seq: number) =>
+      prisma.message.findUniqueOrThrow({ where: { channelId_seq: { channelId, seq } } });
+    const actor = { channelId, actorId: ana.id };
+    await editMessage(repository, { ...actor, messageId: (await at(2)).id, body: 'edited' });
+    await editMessage(repository, { ...actor, messageId: (await at(5)).id, body: 'edited too' });
+    await deleteMessage(repository, { ...actor, messageId: (await at(9)).id });
+
+    const socket = track(await connect(GATEWAY_1, ana.token));
+    const { messages, complete } = await changes(socket, 2);
+
+    expect(complete).toBe(true);
+    expect(messages.map(({ seq, body }) => [seq, body])).toEqual([
+      [5, 'edited too'],
+      [9, ''],
+    ]);
+  });
+
+  it('hands out a long list in parts', async () => {
+    await prisma.message.updateMany({ where: { channelId }, data: { editedAt: new Date() } });
+    const socket = track(await connect(GATEWAY_1, ana.token));
+
+    const first = await changes(socket, 0);
+    expect(first.complete).toBe(false);
+    expect(first.messages).toHaveLength(max);
+    const rest = await changes(socket, first.messages.at(-1)!.seq);
+    expect(rest.complete).toBe(true);
+    expect(rest.messages).toHaveLength(60);
+  });
+
+  it('is refused to somebody outside the channel', async () => {
+    const bruno = await person('bruno@chat.test');
+    const socket = track(await connect(GATEWAY_1, bruno.token));
+    const ack = await emit(socket, CLIENT_EVENTS.channelChanges, { channelId, afterSeq: 0 });
+    expect(ack).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
   });
 });
 

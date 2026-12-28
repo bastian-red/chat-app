@@ -25,6 +25,7 @@ import {
 import { Inject } from '@nestjs/common';
 import { isDuplicateClientMessage, isSeqCollision } from '@chat/db';
 import {
+  channelNameInputSchema,
   createChannelSchema,
   deleteMessageSchema,
   editMessageSchema,
@@ -53,7 +54,7 @@ const CLASSIFIER = { isDuplicateClientMessage, isSeqCollision };
 
 /** The two fields a rename may change. At least one, or the call does nothing. */
 const renameSchema = z
-  .object({ name: z.string().min(1).max(80).optional(), topic: z.string().max(200).optional() })
+  .object({ name: channelNameInputSchema.optional(), topic: z.string().max(200).optional() })
   .refine(
     (value) => value.name !== undefined || value.topic !== undefined,
     'Send a name, a topic, or both',

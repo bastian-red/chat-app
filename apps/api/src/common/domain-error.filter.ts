@@ -21,6 +21,7 @@
  * Every response carries `code`, so a client never has to match on prose. The
  * first time somebody improves the wording, a client that matched on it breaks.
  */
+import { isUnavailable } from '@chat/db';
 import { MessagingError } from '@chat/messaging';
 import {
   ArgumentsHost,
@@ -60,6 +61,15 @@ export class DomainErrorFilter implements ExceptionFilter {
       response
         .status(exception.getStatus())
         .json(typeof body === 'object' ? body : { code: 'INVALID', message: exception.message });
+      return;
+    }
+
+    if (isUnavailable(exception)) {
+      console.error('[api] Postgres is not answering');
+      response.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+        code: 'UNAVAILABLE',
+        message: 'The server cannot reach its database right now. Try again in a moment.',
+      });
       return;
     }
 

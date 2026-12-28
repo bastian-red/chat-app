@@ -17,11 +17,19 @@
  * and the failure is a 500 with no useful message.
  */
 import { sessionUserSchema, signInSchema, type SessionUser } from '@chat/shared';
-import NextAuth from 'next-auth';
+import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 
 import { ApiError, apiFetch } from './lib/api';
 import { clientAddress } from './lib/client-address';
+
+/** Not a wrong password. The form reads `code`, and tells the person to wait instead. */
+class SignInUnavailable extends CredentialsSignin {
+  constructor(tooMany: boolean) {
+    super();
+    this.code = tooMany ? 'too_many' : 'unavailable';
+  }
+}
 
 /**
  * How a wrong password fails.
@@ -55,6 +63,7 @@ async function verifyCredentials(
     // browser is identical either way, which is exactly why the log matters.
     if (!(error instanceof ApiError) || error.status !== 401) {
       console.error('[auth] sign-in could not be completed:', error);
+      throw new SignInUnavailable(error instanceof ApiError && error.status === 429);
     }
     return null;
   }

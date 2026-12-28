@@ -4,6 +4,11 @@ import { signIn } from 'next-auth/react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+const REASONS: Record<string, string> = {
+  too_many: 'Too many attempts. Wait a minute and try again.',
+  unavailable: 'The server is not answering. Try again in a moment.',
+};
+
 /**
  * The credentials form.
  *
@@ -37,7 +42,9 @@ export function SignInForm() {
         }).then((result) => {
           setBusy(false);
           if (result?.error) {
-            setError('That email and password do not match an account.');
+            setError(
+              REASONS[result.code ?? ''] ?? 'That email and password do not match an account.',
+            );
             return;
           }
           router.push('/channels');

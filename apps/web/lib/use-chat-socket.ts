@@ -30,6 +30,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { publicRealtimeUrl } from './config';
 
+const ACK_TIMEOUT_MS = 15_000;
+
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
 
 /**
@@ -132,18 +134,19 @@ export function useChatSocket(enabled: boolean): ChatSocket {
     }
 
     return new Promise((resolve) => {
-      // A timeout, because a handler that never acks would leave a message
-      // rendering as "sending" forever with nothing to retry.
-      const timer = setTimeout(() => {
-        resolve({
-          ok: false,
-          error: { code: 'INTERNAL', message: 'The server did not answer.', event },
-        });
-      }, 15_000);
-
-      socket.emit(event, payload, (ack: Ack<T>) => {
-        clearTimeout(timer);
-        resolve(ack);
+      // With a time limit, because a handler that never acks would leave a message
+      // rendering as "sending" forever with nothing to retry. Socket.io's own, because it
+      // also drops an event that was still waiting for a connection: a message the reader
+      // discarded must not be sent when the network returns.
+      socket.timeout(ACK_TIMEOUT_MS).emit(event, payload, (error: Error | null, ack: Ack<T>) => {
+        resolve(
+          error
+            ? {
+                ok: false,
+                error: { code: 'INTERNAL', message: 'The server did not answer.', event },
+              }
+            : ack,
+        );
       });
     });
   }, []);

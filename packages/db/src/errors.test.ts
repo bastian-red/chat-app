@@ -27,6 +27,7 @@ import {
   isForeignKeyViolation,
   isNotFound,
   isSeqCollision,
+  isUnavailable,
   isUniqueViolation,
   pingDatabase,
   prismaOptions,
@@ -181,6 +182,32 @@ describe('nothing here throws on a value that is not an error', () => {
     expect(isNotFound(value)).toBe(false);
     expect(isConflict(value)).toBe(false);
   });
+});
+
+describe('isUnavailable', () => {
+  const adapter = (kind: string) => ({
+    code: 'P2010',
+    message: 'x',
+    meta: { driverAdapterError: { cause: { kind } } },
+  });
+
+  it.each([
+    adapter('DatabaseNotReachable'),
+    adapter('ConnectionClosed'),
+    prismaError('P2010', '57P01', 'terminating connection due to administrator command'),
+    new Error('Connection terminated unexpectedly'),
+    new Error('Connection terminated due to connection timeout'),
+    Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+  ])('knows that Postgres is away: %o', (error) => {
+    expect(isUnavailable(error)).toBe(true);
+  });
+
+  it.each([TYPED_SEQ_COLLISION, TYPED_BLANK_BODY, new Error('boom'), null, {}])(
+    'leaves %o alone',
+    (error) => {
+      expect(isUnavailable(error)).toBe(false);
+    },
+  );
 });
 
 describe('pingDatabase', () => {

@@ -55,11 +55,17 @@ export async function signIn(page: Page, email = DEMO_EMAIL, password = DEMO_PAS
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Channels' })).toBeVisible();
+  // The list asks for itself again once its socket is up. Leaving in the middle of that
+  // makes Firefox abort the next navigation.
+  await page.waitForLoadState('networkidle');
 }
 
 /** Open a channel, the seeded one by default, and wait for the conversation to be live. */
 export async function openDemoChannel(page: Page, name = DEMO_CHANNEL) {
-  await page.goto('/channels');
+  if (new URL(page.url()).pathname !== '/channels') {
+    await page.goto('/channels');
+    await page.waitForLoadState('networkidle');
+  }
   await page.getByRole('link', { name }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
   // The socket, not the render. Everything a spec does after this depends on the
@@ -100,10 +106,15 @@ export interface Network {
  */
 export async function controlNetwork(context: BrowserContext): Promise<Network> {
   const open = new Set<{ page: WebSocketRoute; gateway: WebSocketRoute }>();
+  let down = false;
   let losingCatchUps = false;
   let losingBroadcasts = false;
 
-  await context.routeWebSocket(/\/socket\.io\//, (page) => {
+  await context.routeWebSocket(/\/socket\.io\//, async (page) => {
+    if (down) {
+      await page.close();
+      return;
+    }
     const gateway = page.connectToServer();
     open.add({ page, gateway });
     page.onMessage((frame) => {
@@ -118,14 +129,20 @@ export async function controlNetwork(context: BrowserContext): Promise<Network> 
 
   return {
     cut: async () => {
-      await context.setOffline(true);
+      // Close first, then go offline. The other way round the gateway sometimes never
+      // hears the close, and keeps the socket of a reader who has gone.
+      down = true;
       for (const { page, gateway } of open) {
         await gateway.close();
         await page.close();
       }
       open.clear();
+      await context.setOffline(true);
     },
-    restore: () => context.setOffline(false),
+    restore: async () => {
+      down = false;
+      await context.setOffline(false);
+    },
     loseCatchUps: () => {
       losingCatchUps = true;
     },

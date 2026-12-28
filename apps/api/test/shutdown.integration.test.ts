@@ -11,14 +11,14 @@ import {
   prisma,
   scratchChannel,
   startGateway,
-  type GatewayProcess,
+  type AppProcess,
 } from './harness';
 
 const JOINS_PER_SOCKET = 50;
 
 /** A deploy stops the gateway while people are joining. That is not a crash. */
 describe('stopping the gateway', () => {
-  let gateway: GatewayProcess | undefined;
+  let gateway: AppProcess | undefined;
   let sockets: Socket[] = [];
 
   afterEach(async () => {

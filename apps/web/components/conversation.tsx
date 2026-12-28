@@ -27,18 +27,37 @@
  *
  * **The read marker follows what is on screen.** It only ever moves forward, and
  * the server clamps it; the ack carries what was actually stored, so a stale tab
- * corrects itself rather than un-reading anything.
+ * corrects itself rather than un-reading anything. A tab nobody is looking at reads
+ * nothing: this page stays open in the background all day.
+ *
+ * **The reader's place is theirs.** The page opens at the first unread message, earlier
+ * messages are added above without moving the text, and a new one scrolls the list only
+ * when the reader was already at the end of it.
  */
-import { CLIENT_EVENTS, SERVER_EVENTS } from '@chat/shared';
-import { formatDay, formatTimeOfDay, today } from '@chat/shared';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChannelView, JoinAck, Message, MessageSendAck } from '@chat/shared';
+import { CLIENT_EVENTS, SERVER_EVENTS, isBlank } from '@chat/shared';
+import { formatDay, today } from '@chat/shared';
+import Link from 'next/link';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from 'react';
+import type { Changes, ChannelView, JoinAck, Message, MessageSendAck } from '@chat/shared';
 
+import { loadEarlier } from '../app/(app)/channels/[channelId]/actions';
+import { channelTitle } from '../lib/channel-title';
+import { MessageRow } from './message-row';
 import { PresenceChip } from './presence-chip';
 import {
   addPending,
   contiguousSeq,
+  discard,
   highestSeq,
+  lowestSeq,
   markFailed,
   reconcile,
   refresh,
@@ -55,6 +74,8 @@ interface Props {
 /** Matches `PRESENCE_HEARTBEAT_SECONDS`: a roster entry expires 25 seconds after the last one. */
 const HEARTBEAT_MS = 10_000;
 
+const MOVED_ON = 'This conversation moved on a long way. Reload to catch up.';
+
 /** Who is typing, as the complete set the server sends. */
 interface TypingEntry {
   userId: string;
@@ -69,29 +90,69 @@ export function Conversation({ view, viewer }: Props) {
   const [typing, setTyping] = useState<TypingEntry[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [hasEarlier, setHasEarlier] = useState(view.hasMore);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [newBelow, setNewBelow] = useState(false);
+  /** What was unread when the reader arrived. It stays marked while they read it. */
+  const [unread, setUnread] = useState({ after: view.lastReadSeq, upTo: view.lastSeq });
+  const [elsewhere, setElsewhere] = useState<'new' | 'mention' | null>(null);
+  const visible = useVisible();
   const [lastReadSeq, setLastReadSeq] = useState(view.lastReadSeq);
   const [serverSeq, setServerSeq] = useState(view.lastSeq);
 
+  const title = channelTitle(view);
   const socket = useChatSocket(true);
-  const bottomRef = useRef<HTMLLIElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
+  const atEnd = useRef(true);
+  /** The height of the list before earlier messages were put above it. */
+  const heightBefore = useRef<number | null>(null);
   const typingSentAt = useRef(0);
+
+  const linesRef = useRef(lines);
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
 
   // --- socket wiring --------------------------------------------------------
 
   useEffect(() => {
     if (socket.state !== 'connected') return;
 
+    // Whatever was edited or deleted before this join was never broadcast here, and any
+    // message on the page can be one of them.
+    const catchUpOnChanges = async (): Promise<void> => {
+      let afterSeq = (lowestSeq(linesRef.current) ?? 1) - 1;
+      for (;;) {
+        const ack = await socket.send<Changes>(CLIENT_EVENTS.channelChanges, {
+          channelId: view.id,
+          afterSeq,
+        });
+        const last = ack.ok ? ack.data.messages.at(-1) : undefined;
+        if (!ack.ok || !last) return;
+        setLines((current) => refresh(current, ack.data.messages));
+        if (ack.data.complete) return;
+        afterSeq = last.seq;
+      }
+    };
+
     void socket.send<JoinAck>(CLIENT_EVENTS.channelJoin, { channelId: view.id }).then((ack) => {
-      if (ack.ok) setServerSeq(ack.data.lastSeq);
+      if (!ack.ok) return;
+      setServerSeq(ack.data.lastSeq);
+      void catchUpOnChanges();
     });
 
     const offNew = socket.on(SERVER_EVENTS.messageNew, (payload: { message: Message }) => {
-      if (payload.message.channelId !== view.id) return;
+      const { channelId, author, mentions } = payload.message;
+      if (channelId !== view.id) {
+        // This person's own room carries every channel they are in.
+        if (author?.id !== viewer.id) {
+          setElsewhere((was) =>
+            was === 'mention' || mentions.includes(viewer.id) ? 'mention' : 'new',
+          );
+        }
+        return;
+      }
       setLines((current) => reconcile(current, payload.message));
-    });
-    const offState = socket.on(SERVER_EVENTS.channelState, (payload: ChannelView) => {
-      if (payload.id !== view.id) return;
-      setLines((current) => refresh(current, payload.messages));
     });
     const offUpdated = socket.on(SERVER_EVENTS.messageUpdated, (payload: { message: Message }) => {
       setLines((current) => replace(current, payload.message));
@@ -125,7 +186,6 @@ export function Conversation({ view, viewer }: Props) {
 
     return () => {
       offNew();
-      offState();
       offUpdated();
       offDeleted();
       offTyping();
@@ -168,13 +228,13 @@ export function Conversation({ view, viewer }: Props) {
           // Reload, never splice. Streaming a week of backlog through a socket
           // to a client that renders forty lines of it is how a reconnect storm
           // takes a gateway down.
-          setNotice('This conversation moved on a long way. Reload to catch up.');
+          setNotice(MOVED_ON);
         }
         return;
       }
 
       if (!ack.data.complete) {
-        setNotice('This conversation moved on a long way. Reload to catch up.');
+        setNotice(MOVED_ON);
         return;
       }
       setLines((current) => ack.data.messages.reduce(reconcile, current));
@@ -185,7 +245,7 @@ export function Conversation({ view, viewer }: Props) {
 
   // Up to the first hole, not past it: what never arrived has not been read.
   useEffect(() => {
-    if (socket.state !== 'connected' || contiguous <= lastReadSeq) return;
+    if (!visible || socket.state !== 'connected' || contiguous <= lastReadSeq) return;
 
     void (async () => {
       const ack = await socket.send<{ seq: number }>(CLIENT_EVENTS.messageRead, {
@@ -197,26 +257,102 @@ export function Conversation({ view, viewer }: Props) {
       // than rolling anybody's marker back.
       if (ack.ok) setLastReadSeq(ack.data.seq);
     })();
-  }, [contiguous, lastReadSeq, socket, socket.state, view.id]);
+  }, [contiguous, lastReadSeq, socket, socket.state, view.id, visible]);
 
-  // Scrolled after every arrival, not on a timer. `block: 'end'` rather than
-  // `scrollTop = scrollHeight` so a reader who has scrolled up is not yanked back
-  // by their own browser's smooth-scroll setting.
+  // Back at a tab that was in the background: what arrived meanwhile is what is new.
+  const wasVisible = useRef(visible);
   useEffect(() => {
-    // The list is scrolled, not the page. `scrollIntoView` walks up to whichever
-    // ancestor scrolls, so with a page-level overflow it moves the whole document
-    // and takes the header and the composer off-screen with it. `.shell` sets
-    // `height: 100dvh; overflow: hidden` to make `.messages` that ancestor, and
-    // this line depends on it.
-    bottomRef.current?.scrollIntoView({ block: 'end' });
-  }, [lines.length]);
+    if (visible && !wasVisible.current && contiguous > lastReadSeq) {
+      setUnread({ after: lastReadSeq, upTo: contiguous });
+    }
+    wasVisible.current = visible;
+  }, [contiguous, lastReadSeq, visible]);
+
+  // The tab's title says how much is waiting while nobody is looking at the page.
+  const waiting = visible ? 0 : contiguous - lastReadSeq;
+  useEffect(() => {
+    document.title = `${waiting > 0 ? `(${String(waiting)}) ` : ''}${title} | Chat`;
+  }, [title, waiting]);
+
+  // --- the reader's place ---------------------------------------------------
+
+  // The list is scrolled, never the page: `.shell` gives this element the overflow.
+  const toEnd = useCallback(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+    setNewBelow(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    const list = listRef.current!;
+    const divider = list.querySelector<HTMLElement>('.unread-divider');
+    list.scrollTop = divider ? divider.offsetTop - list.offsetTop : list.scrollHeight;
+    atEnd.current = isAtEnd(list);
+  }, []);
+
+  const last = lines.at(-1);
+  const lastKey = last && rowKey(last);
+  const previousLast = useRef(lastKey);
+  useLayoutEffect(() => {
+    if (lastKey === previousLast.current) return;
+    previousLast.current = lastKey;
+    // Somebody who scrolled up is reading. Their own message is the exception.
+    if (atEnd.current || last?.kind === 'pending') toEnd();
+    else if (last?.message.author?.id !== viewer.id) setNewBelow(true);
+  }, [last, lastKey, toEnd, viewer.id]);
+
+  useLayoutEffect(() => {
+    if (heightBefore.current === null) return;
+    listRef.current!.scrollTop += listRef.current!.scrollHeight - heightBefore.current;
+    heightBefore.current = null;
+  }, [lines]);
+
+  const onScroll = (event: UIEvent<HTMLOListElement>): void => {
+    atEnd.current = isAtEnd(event.currentTarget);
+    if (atEnd.current) setNewBelow(false);
+  };
+
+  const showEarlier = async (): Promise<void> => {
+    const before = lowestSeq(lines);
+    if (before === null) return;
+    setLoadingEarlier(true);
+    const page = await loadEarlier(view.id, before).catch(() => null);
+    setLoadingEarlier(false);
+    if (page === null) {
+      setNotice('The earlier messages could not be loaded. Try again in a moment.');
+      return;
+    }
+    setNotice(null);
+    setHasEarlier(page.hasMore);
+    heightBefore.current = listRef.current!.scrollHeight;
+    setLines((current) => page.messages.reduce(reconcile, current));
+    // The button may be gone now, and the focus must not go with it.
+    listRef.current!.focus({ preventScroll: true });
+  };
 
   // --- sending --------------------------------------------------------------
 
+  /** Safe to repeat: the server answers a second send of one id with the first message. */
+  const deliver = useCallback(
+    async (clientMessageId: string, body: string) => {
+      const ack = await socket.send<MessageSendAck>(CLIENT_EVENTS.messageSend, {
+        channelId: view.id,
+        clientMessageId,
+        body,
+      });
+      setLines((current) =>
+        ack.ok
+          ? reconcile(current, ack.data.message)
+          : markFailed(current, clientMessageId, ack.error.message),
+      );
+    },
+    [socket, view.id],
+  );
+
   const send = useCallback(
-    async (body: string) => {
+    (body: string) => {
       const trimmed = body.trim();
-      if (trimmed === '') return;
+      if (isBlank(trimmed)) return;
 
       // Generated before the send and reused by every retry. This is the whole
       // idempotency mechanism: `@@unique([channelId, clientMessageId])` is what
@@ -234,23 +370,16 @@ export function Conversation({ view, viewer }: Props) {
         }),
       );
       setDraft('');
-
-      const ack = await socket.send<MessageSendAck>(CLIENT_EVENTS.messageSend, {
-        channelId: view.id,
-        clientMessageId,
-        body: trimmed,
-      });
-
-      if (!ack.ok) {
-        setLines((current) => markFailed(current, clientMessageId));
-        setNotice(ack.error.message);
-        return;
-      }
-
-      setLines((current) => reconcile(current, ack.data.message));
+      void deliver(clientMessageId, trimmed);
     },
-    [socket, view.id, viewer.id, viewer.name],
+    [deliver, viewer.id, viewer.name],
   );
+
+  /** Resolves to the reason when it was refused. The new text arrives as a broadcast. */
+  const change = async (event: string, messageId: string, body?: string) => {
+    const ack = await socket.send(event, { channelId: view.id, messageId, body });
+    return ack.ok ? null : ack.error.message;
+  };
 
   /**
    * Typing, throttled.
@@ -278,15 +407,12 @@ export function Conversation({ view, viewer }: Props) {
 
   // --- rendering ------------------------------------------------------------
 
-  const rows = useMemo(
-    () => withDividers(lines, viewer.timeZone, lastReadSeq),
-    [lines, viewer.timeZone, lastReadSeq],
-  );
+  const rows = useMemo(() => withDividers(lines, viewer, unread), [lines, viewer, unread]);
 
   return (
     <div className="conversation">
       <header className="conversation-header">
-        <h1 className="conversation-title">{view.name ?? counterpartName(view)}</h1>
+        <h1 className="conversation-title">{title}</h1>
         {view.topic === null ? null : <p className="conversation-topic">{view.topic}</p>}
         <ul className="roster" aria-label="Members">
           {members.map((member) => (
@@ -308,9 +434,30 @@ export function Conversation({ view, viewer }: Props) {
         {socket.state === 'connected' ? 'Live' : 'Reconnecting'}
       </p>
 
+      {elsewhere && (
+        <p className="elsewhere" role="status">
+          <Link href="/channels">
+            {elsewhere === 'mention'
+              ? 'Somebody mentioned you in another channel'
+              : 'New messages in another channel'}
+          </Link>
+        </p>
+      )}
+
       {notice === null ? null : (
         <p className="notice" role="alert">
           {notice}
+          {notice === MOVED_ON && (
+            <button
+              className="button button-small"
+              type="button"
+              onClick={() => {
+                window.location.reload();
+              }}
+            >
+              Reload
+            </button>
+          )}
         </p>
       )}
 
@@ -327,25 +474,63 @@ export function Conversation({ view, viewer }: Props) {
         The `aria-label` is what stops the focusable element being an unnamed
         stop in the tab order.
       */}
-      <ol className="messages" aria-label="Conversation" tabIndex={0}>
-        {rows.map((row) =>
-          row.kind === 'divider' ? (
-            <li className="day-divider" key={`day-${row.label}`}>
-              {row.label}
+      <div className="messages-frame">
+        <ol
+          className="messages"
+          aria-label="Conversation"
+          tabIndex={0}
+          ref={listRef}
+          onScroll={onScroll}
+        >
+          {hasEarlier && (
+            <li className="earlier">
+              <button
+                className="button button-small"
+                type="button"
+                disabled={loadingEarlier}
+                onClick={() => void showEarlier()}
+              >
+                {loadingEarlier ? 'Loading' : 'Show earlier messages'}
+              </button>
             </li>
-          ) : row.kind === 'unread' ? (
-            <li className="unread-divider" key="unread">
-              New messages
-            </li>
-          ) : (
-            <MessageRow key={rowKey(row.line)} line={row.line} timeZone={viewer.timeZone} />
-          ),
+          )}
+          {rows.length === 0 && (
+            <li className="empty">Nothing here yet. Write the first message.</li>
+          )}
+          {rows.map((row) =>
+            row.kind === 'divider' ? (
+              <li className="day-divider" key={`day-${row.label}`}>
+                {row.label}
+              </li>
+            ) : row.kind === 'unread' ? (
+              <li className="unread-divider" key="unread">
+                New messages
+              </li>
+            ) : (
+              <MessageRow
+                key={rowKey(row.line)}
+                line={row.line}
+                viewer={viewer}
+                role={view.role}
+                onRetry={(line) => {
+                  setLines((current) => markFailed(current, line.clientMessageId, undefined));
+                  void deliver(line.clientMessageId, line.body);
+                }}
+                onDiscard={(line) => {
+                  setLines((current) => discard(current, line.clientMessageId));
+                }}
+                onEdit={(id, body) => change(CLIENT_EVENTS.messageEdit, id, body)}
+                onDelete={(id) => change(CLIENT_EVENTS.messageDelete, id)}
+              />
+            ),
+          )}
+        </ol>
+        {newBelow && (
+          <button className="button button-small new-below" type="button" onClick={toEnd}>
+            New messages below
+          </button>
         )}
-        {/* The scroll sentinel, inside the list rather than after it. Outside, it
-            is not a descendant of the scroll container, so scrolling it into view
-            moves the page instead of the conversation. */}
-        <li ref={bottomRef} className="scroll-sentinel" aria-hidden="true" />
-      </ol>
+      </div>
 
       {/*
         The typing indicator carries names, not a count. "Somebody is typing" is
@@ -368,7 +553,7 @@ export function Conversation({ view, viewer }: Props) {
         className="composer"
         onSubmit={(event) => {
           event.preventDefault();
-          void send(draft);
+          send(draft);
         }}
       >
         <label className="sr-only" htmlFor="composer-input">
@@ -382,46 +567,14 @@ export function Conversation({ view, viewer }: Props) {
             onDraftChange(event.target.value);
           }}
           placeholder="Write a message"
+          maxLength={4000}
           autoComplete="off"
         />
-        <button className="button button-primary" type="submit" disabled={draft.trim() === ''}>
+        <button className="button button-primary" type="submit" disabled={isBlank(draft)}>
           Send
         </button>
       </form>
     </div>
-  );
-}
-
-function MessageRow({ line, timeZone }: { line: Line; timeZone: string }) {
-  if (line.kind === 'pending') {
-    return (
-      <li
-        className="message message-pending"
-        data-failed={line.failed === true ? 'true' : undefined}
-      >
-        <span className="message-author">{line.authorName}</span>
-        <span className="message-body">{line.body}</span>
-        {/* A word, not a spinner: "sending" and "failed" have to be tellable
-            apart without colour and without motion. */}
-        <span className="message-state">{line.failed === true ? 'Failed' : 'Sending'}</span>
-      </li>
-    );
-  }
-
-  const { message } = line;
-  const deleted = message.deletedAt !== null;
-
-  return (
-    <li className="message" data-deleted={deleted ? 'true' : undefined}>
-      <span className="message-author">{message.author?.name ?? 'Deleted account'}</span>
-      <time className="message-time mono" dateTime={message.createdAt}>
-        {formatTimeOfDay(new Date(message.createdAt), timeZone)}
-      </time>
-      <span className="message-body">{deleted ? 'This message was deleted' : message.body}</span>
-      {/* "edited" as a word rather than a tint. Same rule as presence: state is
-          never carried by colour alone. */}
-      {message.editedAt === null || deleted ? null : <span className="message-state">edited</span>}
-    </li>
   );
 }
 
@@ -436,7 +589,11 @@ type Row =
  * dividers where each reader's calendar says, and deriving the zone from the
  * browser would move them when somebody travels.
  */
-function withDividers(lines: readonly Line[], timeZone: string, lastReadSeq: number): Row[] {
+function withDividers(
+  lines: readonly Line[],
+  { id, timeZone }: Props['viewer'],
+  unread: { after: number; upTo: number },
+): Row[] {
   const rows: Row[] = [];
   let previousDay: string | null = null;
   let unreadPlaced = false;
@@ -452,7 +609,15 @@ function withDividers(lines: readonly Line[], timeZone: string, lastReadSeq: num
         rows.push({ kind: 'divider', label: formatDay(day, 'en-GB') });
         previousDay = day;
       }
-      if (!unreadPlaced && lastReadSeq > 0 && line.message.seq === lastReadSeq + 1) {
+      // Nothing read at all is a new member, and to them everything is new.
+      const { seq, author } = line.message;
+      if (
+        !unreadPlaced &&
+        unread.after > 0 &&
+        seq > unread.after &&
+        seq <= unread.upTo &&
+        author?.id !== id
+      ) {
         rows.push({ kind: 'unread' });
         unreadPlaced = true;
       }
@@ -466,6 +631,22 @@ function withDividers(lines: readonly Line[], timeZone: string, lastReadSeq: num
 const rowKey = (line: Line): string =>
   line.kind === 'stored' ? line.message.id : `pending-${line.clientMessageId}`;
 
-/** A DM has no name; its label is whoever else is in it, resolved per reader. */
-const counterpartName = (view: ChannelView): string =>
-  view.counterparts.map((person) => person.name).join(', ') || 'Direct message';
+/** Within a line or two of the end counts as being there. */
+const isAtEnd = (list: HTMLElement): boolean =>
+  list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+
+/** Whether this tab is the one on screen. */
+function useVisible(): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const update = (): void => {
+      setVisible(document.visibilityState === 'visible');
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+  return visible;
+}

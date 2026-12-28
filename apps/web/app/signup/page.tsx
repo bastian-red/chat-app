@@ -6,7 +6,7 @@ export const metadata = { title: 'Create an account' };
 
 export default function SignUpPage() {
   return (
-    <div className="page">
+    <main className="page page-form" id="main">
       <div className="panel stack">
         <h1 className="panel-title">Create an account</h1>
         <SignUpForm />
@@ -14,6 +14,6 @@ export default function SignUpPage() {
           Already have one? <Link href="/login">Sign in</Link>.
         </p>
       </div>
-    </div>
+    </main>
   );
 }

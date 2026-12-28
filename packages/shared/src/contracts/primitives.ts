@@ -12,6 +12,21 @@ import { z } from 'zod';
 import { CHANNEL_ROLES } from '../roles';
 import { day, type CalendarDay } from '../time/day';
 
+/**
+ * A character somebody can see. The rest is spaces of any width, control characters and
+ * the ones that draw nothing, such as U+200B, U+3164 and the blank Braille pattern U+2800.
+ */
+const VISIBLE = /[^\s\p{Cc}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** Would this text look empty on the page? The one rule for everything people type. */
+export const isBlank = (text: string): boolean => !VISIBLE.test(text);
+
+/** Postgres cannot store a NUL character in text, so no payload may carry one. */
+export const hasNul = (value: unknown): boolean =>
+  typeof value === 'string'
+    ? value.includes('\0')
+    : typeof value === 'object' && value !== null && Object.values(value).some(hasNul);
+
 /** A cuid from the database. Never parsed for structure, only for presence. */
 export const idSchema = z.string().min(1).max(64);
 
@@ -118,6 +133,11 @@ export const channelSlugSchema = z
   );
 
 export const channelNameSchema = z.string().min(1).max(80);
+/** What a person sends. Stricter than what the API answers, so older rows still load. */
+export const channelNameInputSchema = channelNameSchema.refine(
+  (name) => !isBlank(name),
+  'A name cannot be blank',
+);
 export const channelTopicSchema = z.string().max(200);
 
 /**
@@ -134,7 +154,12 @@ export const channelTopicSchema = z.string().max(200);
 export const messageBodySchema = z
   .string()
   .transform((value) => value.trim())
-  .pipe(z.string().min(1, 'A message needs something in it').max(4000));
+  .pipe(
+    z
+      .string()
+      .max(4000)
+      .refine((body) => !isBlank(body), 'A message needs something in it'),
+  );
 
 /** What somebody is doing in a channel right now. Ephemeral, never stored. */
 export const activitySchema = z.enum(['viewing', 'typing']);

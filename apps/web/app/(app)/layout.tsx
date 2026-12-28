@@ -35,7 +35,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           }}
         >
           <button className="button button-quiet" type="submit">
-            Sign out as {session.user.name}
+            Sign out<span className="sign-out-name"> as {session.user.name}</span>
           </button>
         </form>
       </header>

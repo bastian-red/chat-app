@@ -1,7 +1,8 @@
 'use client';
 
 import { signIn } from 'next-auth/react';
-import { useState } from 'react';
+import { registerSchema } from '@chat/shared';
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { publicApiBaseUrl } from '../lib/config';
@@ -25,29 +26,51 @@ export function SignUpForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // To the first field that was refused, whose reason a screen reader then reads.
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLInputElement>('[aria-invalid]')?.focus();
+  }, [refused]);
 
   return (
     <form
       className="stack"
+      ref={formRef}
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        const email = String(form.get('email') ?? '');
-        const password = String(form.get('password') ?? '');
-        setBusy(true);
+        // The rules the API applies, so each reason can be shown on its own field.
+        const parsed = registerSchema.safeParse({
+          email: form.get('email'),
+          password: form.get('password'),
+          name: form.get('name'),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        });
         setError(null);
+        setRefused(
+          Object.fromEntries(
+            parsed.error?.issues.map(({ path, message }) => [String(path[0]), message]) ?? [],
+          ),
+        );
+        if (!parsed.success) return;
+        const { email, password } = parsed.data;
+        setBusy(true);
 
         void (async () => {
           const response = await fetch(`${publicApiBaseUrl}/auth/register`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              email,
-              password,
-              name: String(form.get('name') ?? ''),
-              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            }),
-          });
+            body: JSON.stringify(parsed.data),
+          }).catch(() => null);
+
+          if (!response) {
+            setBusy(false);
+            setError('The server is not answering. Try again in a moment.');
+            return;
+          }
 
           if (!response.ok) {
             const body = (await response.json().catch(() => null)) as { message?: string } | null;
@@ -67,29 +90,25 @@ export function SignUpForm() {
         })();
       }}
     >
-      <label className="field">
-        <span className="field-label">Name</span>
-        <input className="field-input" name="name" required autoComplete="name" />
-      </label>
-      <label className="field">
-        <span className="field-label">Email</span>
-        <input className="field-input" name="email" type="email" required autoComplete="username" />
-      </label>
-      <label className="field">
-        <span className="field-label">Password</span>
-        <input
-          className="field-input"
-          name="password"
-          type="password"
-          required
-          minLength={12}
-          autoComplete="new-password"
-        />
-        {/* The rule, stated before the request rather than after it. A length
-            requirement discovered by being refused is a form somebody fills in
-            twice. */}
-        <span className="field-hint">At least 12 characters. Length is what actually helps.</span>
-      </label>
+      <Field label="Name" name="name" autoComplete="name" maxLength={80} error={refused.name} />
+      <Field
+        label="Email"
+        name="email"
+        type="email"
+        autoComplete="username"
+        error={refused.email}
+      />
+      {/* The rule, stated before the request rather than after it. A length
+          requirement discovered by being refused is a form somebody fills in
+          twice. */}
+      <Field
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete="new-password"
+        hint="At least 12 characters. Length is what actually helps."
+        error={refused.password}
+      />
       {error === null ? null : (
         <p className="notice" role="alert">
           {error}
@@ -99,5 +118,44 @@ export function SignUpForm() {
         {busy ? 'Creating' : 'Create account'}
       </button>
     </form>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  error,
+  ...input
+}: {
+  label: string;
+  name: string;
+  hint?: string;
+  error?: string;
+} & InputHTMLAttributes<HTMLInputElement>) {
+  const describedBy = [error && `${input.name}-error`, hint && `${input.name}-hint`];
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={input.name}>
+        {label}
+      </label>
+      <input
+        className="field-input"
+        id={input.name}
+        required
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy.filter(Boolean).join(' ') || undefined}
+        {...input}
+      />
+      {error && (
+        <span className="field-error" id={`${input.name}-error`}>
+          {error}
+        </span>
+      )}
+      {hint && (
+        <span className="field-hint" id={`${input.name}-hint`}>
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }

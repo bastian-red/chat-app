@@ -22,7 +22,7 @@
  *
  * The throttler's storage is Redis rather than the default in-memory one, because
  * a limit that resets when a process restarts, and that counts separately on each
- * replica, is not a limit.
+ * replica, is not a limit. `common/throttle-storage.ts` says what happens without Redis.
  */
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { Module } from '@nestjs/common';
@@ -40,6 +40,7 @@ import { InfraModule } from './infra/infra.module';
 import { RedisService } from './infra/redis.service';
 import { SessionGuard } from './common/session.guard';
 import { throttlers } from './common/throttle';
+import { FallbackThrottlerStorage } from './common/throttle-storage';
 import { UploadsController } from './uploads/uploads.controller';
 import { UploadsService } from './uploads/uploads.service';
 
@@ -52,7 +53,7 @@ import { UploadsService } from './uploads/uploads.service';
         throttlers: throttlers(config),
         // The same connection the broadcast emitter uses. A second one would be a
         // second thing to fail and a second error listener to forget.
-        storage: new ThrottlerStorageRedisService(redis.client),
+        storage: new FallbackThrottlerStorage(new ThrottlerStorageRedisService(redis.client)),
       }),
     }),
   ],

@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import {
   presenceGlyph,
   presenceSummary,
@@ -9,10 +11,7 @@ import {
 /**
  * The landing page.
  *
- * Deliberately not a chat. The application UI lands in a later stage; this page
- * exists so the design identity has something real to render against, and so the
- * axe suite, the class gate and the contrast gate are measuring a page a reader
- * could actually receive rather than an empty document.
+ * What the chat has to get right, for somebody who has not signed in, and the two ways in.
  *
  * The presence specimen at the bottom is the one part that is not decoration. The
  * rule it demonstrates is measured in `lib/contrast.test.ts`: in light mode
@@ -48,9 +47,15 @@ export default function HomePage() {
             came first, and a client that reconnects can name exactly what it missed.
           </p>
           <p className="actions">
-            <a className="button button-primary" href="/status">
+            <Link className="button button-primary" href="/login">
+              Sign in
+            </Link>
+            <Link className="button" href="/signup">
+              Create an account
+            </Link>
+            <Link className="button button-quiet" href="/status">
               Service status
-            </a>
+            </Link>
           </p>
         </header>
 

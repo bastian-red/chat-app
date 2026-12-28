@@ -65,6 +65,8 @@ export const CLIENT_EVENTS = {
   messageRead: 'message.read',
   /** "I missed some. Here is the last seq I am sure of." */
   channelCatchUp: 'channel.catchup',
+  /** "What I have may be old. Which messages after this seq were edited or deleted?" */
+  channelChanges: 'channel.changes',
   typingStart: 'typing.start',
   typingStop: 'typing.stop',
   presencePing: 'presence.ping',
@@ -191,6 +193,7 @@ export const messageEditPayloadSchema = editMessageSchema;
 export const messageDeletePayloadSchema = deleteMessageSchema;
 export const messageReadPayloadSchema = markReadSchema;
 export const channelCatchUpPayloadSchema = catchUpQuerySchema;
+export const channelChangesPayloadSchema = catchUpQuerySchema;
 
 export const typingPayloadSchema = z.object({ channelId: idSchema });
 

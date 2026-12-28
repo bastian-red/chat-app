@@ -96,6 +96,27 @@ for (const scheme of SCHEMES) {
       await scan(page, testInfo, '/channels', scheme);
     });
 
+    test('refusals and questions have no violations', async ({ page }, testInfo) => {
+      await page.goto('/signup');
+      await page.getByRole('button', { name: 'Create account' }).click();
+      await expect(page.getByLabel('Name')).toBeFocused();
+      await scan(page, testInfo, '/signup refused', scheme);
+      await page.goto('/no-such-page');
+      await expect(page.getByRole('link', { name: 'Go to your channels' })).toBeVisible();
+      await scan(page, testInfo, '/no-such-page', scheme);
+
+      await signIn(page);
+      await page.getByRole('link', { name: DEMO_CHANNEL }).click();
+      const mine = page.getByRole('button', { name: /^Edit/ });
+      await mine.first().click();
+      await page
+        .getByRole('button', { name: /^Delete/ })
+        .last()
+        .click();
+      await expect(page.getByRole('button', { name: 'Yes, delete' })).toBeVisible();
+      await scan(page, testInfo, '/channels/:id editing', scheme);
+    });
+
     test('the conversation has no violations', async ({ page }, testInfo) => {
       await signIn(page);
       await page.getByRole('link', { name: DEMO_CHANNEL }).click();

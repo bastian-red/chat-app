@@ -99,15 +99,20 @@ export const USER_EMAIL_UNIQUE = 'users_email_key';
  * and keeps the driver's error under `meta`. For this app a guard that reads the wrong
  * one turns the ordinary retry after a dropped ack into a 500.
  */
-function pgError(err: unknown): { code?: string; message: string } {
+function pgError(err: unknown): { code?: string; kind?: string; message: string } {
   const e = err as {
     code?: string;
     message?: string;
-    meta?: { driverAdapterError?: { cause?: { originalCode?: string; originalMessage?: string } } };
+    meta?: {
+      driverAdapterError?: {
+        cause?: { originalCode?: string; originalMessage?: string; kind?: string };
+      };
+    };
   } | null;
   const driver = e?.meta?.driverAdapterError?.cause;
   return {
     code: driver?.originalCode ?? e?.code,
+    kind: driver?.kind,
     message: driver?.originalMessage ?? e?.message ?? '',
   };
 }
@@ -132,6 +137,25 @@ export function isCheckViolation(err: unknown, constraint?: string): boolean {
 /** A write that expected an existing row and did not find one. */
 export function isNotFound(err: unknown): boolean {
   return pgError(err).code === PRISMA_NOT_FOUND;
+}
+
+/**
+ * Postgres did not answer, as opposed to refusing what was asked. A connection that
+ * drops under a query arrives as `pg`'s own error, with no code.
+ *
+ * 57P01 to 57P03 are a server that is stopping or starting; 53300 is one with no
+ * connection to spare.
+ */
+export function isUnavailable(err: unknown): boolean {
+  const { code, kind, message } = pgError(err);
+  return (
+    kind === 'DatabaseNotReachable' ||
+    kind === 'ConnectionClosed' ||
+    /^(57P0[123]|53300|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE)$/u.test(code ?? '') ||
+    /^(Connection terminated|Client has encountered a connection error|timeout exceeded when trying to connect)/u.test(
+      message,
+    )
+  );
 }
 
 /**

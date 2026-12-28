@@ -10,7 +10,7 @@
  */
 import { z } from 'zod';
 
-import { idSchema } from './primitives';
+import { idSchema, isBlank } from './primitives';
 
 /**
  * An email, lowercased at the boundary.
@@ -21,7 +21,11 @@ import { idSchema } from './primitives';
  * person remembers. Normalising in the schema means every path that reaches the
  * column goes through it.
  */
-export const emailSchema = z.string().email().max(254).toLowerCase();
+export const emailSchema = z
+  .string()
+  .email('Enter an email address, like name@example.com')
+  .max(254, 'That address is too long')
+  .toLowerCase();
 
 /**
  * A password, floor only.
@@ -32,9 +36,22 @@ export const emailSchema = z.string().email().max(254).toLowerCase();
  * ceiling exists because the hash is computed over the input and an unbounded
  * body would be a free way to spend the server's CPU.
  */
-export const passwordSchema = z.string().min(12).max(200);
+export const passwordSchema = z
+  .string()
+  .min(12, 'A password needs at least 12 characters')
+  .max(200, 'A password can have at most 200 characters');
 
 export const displayNameSchema = z.string().trim().min(1).max(80);
+
+/**
+ * A name as somebody types it. Stricter than `displayNameSchema`, which also reads the
+ * names already stored: an account with an invisible one must still be able to sign in.
+ */
+export const displayNameInputSchema = z
+  .string('A name cannot be blank')
+  .trim()
+  .max(80, 'A name can have at most 80 characters')
+  .refine((name) => !isBlank(name), 'A name cannot be blank');
 
 /**
  * An IANA zone, checked against the platform rather than against a list.
@@ -63,7 +80,7 @@ export const timeZoneSchema = z
 export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
-  name: displayNameSchema,
+  name: displayNameInputSchema,
   /** Optional, defaulted by the column. A browser that knows its zone sends it. */
   timeZone: timeZoneSchema.optional(),
 });

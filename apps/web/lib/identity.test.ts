@@ -67,6 +67,14 @@ describe('visual identity', () => {
     expect(resolve(dark, token).toLowerCase()).toBe(expected);
   });
 
+  it('paints the browser chrome in the canvas colour of each scheme', () => {
+    const themeColors = [...layout.matchAll(/scheme: (\w+)\)', color: '(#[0-9a-f]{6})'/g)];
+    expect(themeColors.map(([, scheme, color]) => [scheme, color])).toEqual([
+      ['light', IDENTITY.light['--bg']],
+      ['dark', IDENTITY.dark['--bg']],
+    ]);
+  });
+
   it('loads exactly the faces this identity is built on', () => {
     // Exact, not "at least": an extra face is how a shared house style creeps
     // back in one import at a time.

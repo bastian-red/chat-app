@@ -58,6 +58,7 @@ import {
   SERVER_EVENTS,
   can,
   channelCatchUpPayloadSchema,
+  channelChangesPayloadSchema,
   channelIdFromRoom,
   channelJoinSchema,
   channelLeaveSchema,
@@ -72,6 +73,7 @@ import {
   userRoom,
   type Ack,
   type ChannelView,
+  type Changes,
   type JoinAck,
   type Message,
   type MessageSendAck,
@@ -535,6 +537,32 @@ export function createGateway(deps: GatewayDeps): Gateway {
               messages: bounded.messages.map((row) => presentMessage(row, { attachmentUrl })),
               complete: bounded.complete,
               lastSeq: Math.max(0, channel.nextSeq - 1),
+            };
+          },
+          ack,
+        );
+      },
+    );
+
+    // --- channel.changes ----------------------------------------------------
+
+    socket.on(
+      CLIENT_EVENTS.channelChanges,
+      (payload: unknown, ack?: (result: Ack<Changes>) => void) => {
+        void answer(
+          CLIENT_EVENTS.channelChanges,
+          payload,
+          channelChangesPayloadSchema,
+          async (input) => {
+            await requireRole(input.channelId);
+            const fetched = await repository.changed({
+              ...input,
+              limit: config.catchUpMaxMessages,
+            });
+            const { messages, complete } = boundCatchUp(fetched, config.catchUpMaxMessages);
+            return {
+              messages: messages.map((row) => presentMessage(row, { attachmentUrl })),
+              complete,
             };
           },
           ack,

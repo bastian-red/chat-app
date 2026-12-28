@@ -98,8 +98,26 @@ test.describe('channels', () => {
 
     // A marker and a label. The accent is reserved for exactly two things in this
     // design, unread state and mentions, and it never carries meaning alone.
-    await expect(page.getByLabel(/mentioning you/i)).toBeVisible();
+    const row = page.getByRole('listitem').filter({ hasText: DEMO_CHANNEL });
+    await expect(row.getByLabel(/mentioning you/i)).toBeVisible();
 
+    await other.close();
+  });
+
+  test('keeps the counts right while the list is open', async ({ page, browser }) => {
+    await signIn(page);
+    await openDemoChannel(page, 'Incidents');
+    await page.goto('/channels');
+    const row = page.getByRole('listitem').filter({ hasText: 'Incidents' });
+    await expect(row.getByLabel(/unread message/i)).toHaveCount(0);
+
+    const other = await browser.newContext();
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs, 'Incidents');
+    await theirs.getByRole('textbox', { name: 'Message' }).fill('while the list is open');
+    await theirs.getByRole('button', { name: 'Send' }).click();
+
+    await expect(row.getByLabel('1 unread message')).toBeVisible({ timeout: 15_000 });
     await other.close();
   });
 

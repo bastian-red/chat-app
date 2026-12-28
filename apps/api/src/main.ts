@@ -38,10 +38,13 @@ async function main(): Promise<void> {
   app.enableCors({ origin: config.appBaseUrl, credentials: true });
 
   // Nest's default is to keep the process alive on SIGTERM. Enabling this is what
-  // makes `PrismaService.onModuleDestroy` and `RedisService.onModuleDestroy` run,
+  // makes `PrismaService` and `RedisService` close their connections,
   // so a rolling restart returns its connections instead of leaving Postgres to
   // time them out.
-  app.enableShutdownHooks();
+  //
+  // Exits with 0. By default Nest sends the signal to itself again, and a container's
+  // first process ignores a signal it has no handler for.
+  app.enableShutdownHooks([], { useProcessExit: true });
 
   await app.listen(config.port);
   console.warn(`[api] listening on :${String(config.port)}`);

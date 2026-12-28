@@ -189,7 +189,7 @@ export async function scratchChannel(label: string, memberIds: string[]): Promis
   return { id: channel.id };
 }
 
-export interface GatewayProcess {
+export interface AppProcess {
   child: ChildProcess;
   url: string;
   /** Everything it has printed so far. */
@@ -199,11 +199,15 @@ export interface GatewayProcess {
 }
 
 /** One more gateway, for a test that has to break it. Resolves when it is listening. */
-export async function startGateway(
+export const startGateway = (port: number, env?: Record<string, string>): Promise<AppProcess> =>
+  startApp('realtime', port, env);
+
+export async function startApp(
+  app: 'api' | 'realtime',
   port: number,
   env: Record<string, string> = {},
-): Promise<GatewayProcess> {
-  const child = spawn('node', [join(__dirname, '../../realtime/dist/main.js')], {
+): Promise<AppProcess> {
+  const child = spawn('node', [join(__dirname, `../../${app}/dist/main.js`)], {
     env: { ...process.env, PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -220,29 +224,32 @@ export async function startGateway(
   await Promise.race([
     listening,
     exited.then((code) => {
-      throw new Error(`The gateway exited with ${String(code)}: ${output}`);
+      throw new Error(`The ${app} exited with ${String(code)}: ${output}`);
     }),
   ]);
   return { child, url: `http://localhost:${String(port)}`, output: () => output, exited };
 }
 
-export interface RedisProxy {
+export interface Proxy {
   url: string;
   cut: () => Promise<void>;
   restore: () => Promise<void>;
 }
 
+export const redisProxy = (): Promise<Proxy> =>
+  proxyTo(process.env.REDIS_URL ?? 'redis://localhost:6385');
+
 /**
- * The real Redis, behind a port a test can close.
+ * The real Redis or Postgres, behind a port a test can close.
  *
- * To the gateway this is Redis going away: its connections drop and new ones are
- * refused. The Redis every other test uses keeps running.
+ * To the process under test this is the server going away: its connections drop and new
+ * ones are refused. The server every other test uses keeps running.
  */
-export async function redisProxy(): Promise<RedisProxy> {
-  const target = new URL(process.env.REDIS_URL ?? 'redis://localhost:6385');
+export async function proxyTo(url: string): Promise<Proxy> {
+  const target = new URL(url);
   const open = new Set<Tcp>();
   const server = createServer((client) => {
-    const upstream = openSocket(Number(target.port || 6379), target.hostname);
+    const upstream = openSocket(Number(target.port), target.hostname);
     for (const socket of [client, upstream]) {
       open.add(socket);
       socket.on('error', () => socket.destroy());
@@ -261,8 +268,11 @@ export async function redisProxy(): Promise<RedisProxy> {
   await listen(0);
   const { port } = server.address() as AddressInfo;
 
+  const through = new URL(url);
+  through.host = `localhost:${String(port)}`;
+
   return {
-    url: `redis://localhost:${String(port)}`,
+    url: through.href,
     cut: () =>
       new Promise((resolve) => {
         server.close(() => {

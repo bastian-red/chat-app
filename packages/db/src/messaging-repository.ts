@@ -466,6 +466,21 @@ export class PrismaMessagingRepository implements MessagingRepository {
     return rows.map(toMessage);
   }
 
+  /** The same page over the messages that no longer read as they were sent. */
+  async changed(query: ForwardQuery): Promise<MessageRow[]> {
+    const rows = await this.db.message.findMany({
+      where: {
+        channelId: query.channelId,
+        seq: { gt: BigInt(query.afterSeq) },
+        OR: [{ editedAt: { not: null } }, { deletedAt: { not: null } }],
+      },
+      select: MESSAGE_SELECT,
+      orderBy: { seq: 'asc' },
+      take: query.limit + 1,
+    });
+    return rows.map(toMessage);
+  }
+
   async channelsFor(userId: string): Promise<{ channel: ChannelRow; member: MemberRow }[]> {
     const rows = await this.db.channelMember.findMany({
       where: { userId },

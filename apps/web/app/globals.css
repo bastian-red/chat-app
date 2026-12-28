@@ -287,10 +287,19 @@ time,
   padding: var(--s-12) var(--s-5) var(--s-16);
 }
 
+/* A form is as wide as what is typed into it. */
+.page-form {
+  max-width: 30rem;
+}
+
 .stack {
   display: flex;
   flex-direction: column;
   gap: var(--s-6);
+}
+
+.stack > .panel-title {
+  margin-bottom: 0;
 }
 
 .panel {
@@ -343,7 +352,9 @@ time,
 .button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--s-2);
+  white-space: nowrap;
   /* 44px tall at this padding and font size, which is the WCAG 2.2 target-size
      minimum. A 32px button is fine with a mouse and a coin toss with a thumb. */
   min-height: 44px;
@@ -357,6 +368,11 @@ time,
   text-decoration: none;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease);
+}
+
+.button-small {
+  min-height: 32px;
+  padding: 0 var(--s-3);
 }
 
 .button-primary {
@@ -489,6 +505,7 @@ time,
 }
 
 .mention-marker {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
@@ -595,7 +612,7 @@ time,
 }
 
 .status-note {
-  max-width: var(--measure);
+  max-width: 30rem;
   margin-top: var(--s-5);
   color: var(--muted);
   font-size: var(--t-sm);
@@ -660,6 +677,13 @@ time,
   margin-inline-end: auto;
 }
 
+/* On a phone the name would break the button in two lines. The roster has it. */
+@media (max-width: 40rem) {
+  .sign-out-name {
+    display: none;
+  }
+}
+
 .nav-list {
   display: flex;
   gap: var(--s-3);
@@ -698,22 +722,45 @@ time,
   padding: 0;
   display: grid;
   gap: var(--s-1);
-  max-width: var(--sidebar-width);
+  max-width: var(--measure);
 }
 
 .channel-row {
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  padding: var(--s-2);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-3);
   border-radius: var(--radius-sm);
   background: var(--surface);
+  position: relative;
+}
+
+.channel-text {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .channel-link {
   color: var(--text);
+  font-size: var(--t-base);
+  font-weight: 600;
   text-decoration: none;
-  flex: 1 1 auto;
+}
+
+/* The whole row opens the channel, not only the letters of its name. */
+.channel-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.channel-topic {
+  display: block;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .channel-link:hover {
@@ -725,17 +772,12 @@ time,
    ========================================================================== */
 
 .conversation {
-  display: grid;
-  /* header · connection · notice · messages · typing · composer.
-     Only the message row grows; everything else is sized by its content, which is
+  /* Only the messages grow; everything else is sized by its content, which is
      what keeps the composer pinned to the bottom of the viewport. */
-  grid-template-rows: auto auto auto 1fr auto auto;
+  display: flex;
+  flex-direction: column;
   gap: var(--s-2);
   height: 100%;
-  /* Without this the `1fr` row sizes to its content rather than to the space
-     left over, and the overflow moves back up to the page. It is the same
-     `min-height: 0` the shell needs, one level down: a grid item's default
-     `min-height: auto` refuses to shrink below its content. */
   min-height: 0;
 }
 
@@ -784,12 +826,49 @@ time,
   margin: 0;
 }
 
+.notice .button {
+  margin-inline-start: var(--s-3);
+}
+
+.elsewhere {
+  font-weight: 600;
+}
+
+/* `min-height: 0` lets it be smaller than its messages, which then scroll inside it. */
+.messages-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+}
+
+.new-below {
+  position: absolute;
+  bottom: var(--s-2);
+  left: 50%;
+  transform: translateX(-50%);
+  box-shadow: var(--shadow-lift);
+}
+
+.earlier {
+  padding: var(--s-2) 0 var(--s-4);
+  text-align: center;
+}
+
+.empty {
+  padding: var(--s-6) var(--s-2);
+  color: var(--muted);
+}
+
 .messages {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
+  align-content: start;
   gap: var(--s-1);
+  height: 100%;
+  /* The page keeps the reader's place by itself when earlier messages are added. */
+  overflow-anchor: none;
   /* The scrollable region, and it is the reason `.shell-main` sets
      `min-height: 0`. A conversation is read for hours; the composer must stay
      where the hands are. */
@@ -803,18 +882,24 @@ time,
 
 .message {
   display: grid;
-  grid-template-columns: auto auto 1fr auto;
-  gap: var(--s-2);
+  /* Fixed columns for the name and the time, so every message starts on one line down
+     the page and the eye returns to the same place. */
+  grid-template-columns: 8.5rem 3rem minmax(0, var(--measure)) auto auto;
+  gap: 0 var(--s-2);
   align-items: baseline;
   padding: var(--s-1) var(--s-2);
   border-radius: var(--radius-sm);
   font-family: var(--font-prose);
   font-size: var(--t-base);
   line-height: var(--lh-prose);
-  max-width: var(--measure);
+}
+
+.message-pending .message-body {
+  grid-column: 3;
 }
 
 .message-author {
+  overflow-wrap: anywhere;
   font-family: var(--font-ui);
   font-size: var(--t-sm);
   font-weight: 600;
@@ -828,6 +913,82 @@ time,
 
 .message-body {
   overflow-wrap: anywhere;
+}
+
+/* Shown for the row under the pointer or with the focus, and always on a touch screen,
+   which has neither. The space is kept, so nothing moves when they appear. */
+.message-tools {
+  opacity: 0;
+}
+
+.message:hover .message-tools,
+.message:focus-within .message-tools {
+  opacity: 1;
+}
+
+.message-actions,
+.message-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-3);
+  font-family: var(--font-ui);
+  font-size: var(--t-sm);
+}
+
+.message-edit .composer-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* A question or a reason goes under the message it is about. */
+.message-actions:not(.message-tools),
+.message-error {
+  grid-column: 3 / -1;
+}
+
+.text-button {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .message-tools {
+    opacity: 1;
+  }
+
+  .text-button {
+    min-height: 40px;
+  }
+
+  /* 16px is where a phone stops zooming into a field that takes the focus. */
+  .composer-input,
+  .field-input {
+    font-size: var(--t-base);
+  }
+}
+
+@media (max-width: 48rem) {
+  .message {
+    grid-template-columns: auto 1fr auto auto;
+  }
+
+  .message-body,
+  .message-edit,
+  .message-pending .message-body,
+  .message-actions:not(.message-tools),
+  .message-error {
+    grid-column: 1 / -1;
+    order: 1;
+  }
 }
 
 /* A word, never a tint. "edited", "Sending", "Failed" all read the same in
@@ -848,7 +1009,9 @@ time,
   color: var(--muted);
 }
 
+.message-error,
 .message-pending[data-failed='true'] .message-state {
+  text-transform: none;
   color: var(--away);
   font-weight: 600;
 }
@@ -891,6 +1054,7 @@ time,
 
 .composer-input {
   flex: 1 1 auto;
+  min-width: 0;
   font: inherit;
   font-family: var(--font-ui);
   padding: var(--s-2) var(--s-3);
@@ -935,19 +1099,19 @@ time,
   outline-offset: 1px;
 }
 
+.field-error {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--away);
+}
+
+.field-input[aria-invalid] {
+  border-color: var(--away);
+}
+
 .field-hint {
   font-size: var(--t-xs);
   color: var(--muted);
-}
-
-/* The scroll sentinel. Zero height, inside the list so `scrollIntoView` moves the
-   conversation rather than the page, and `aria-hidden` because it is a scroll
-   anchor rather than a list item anybody should hear announced. */
-.scroll-sentinel {
-  height: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 /* The conversation is focusable (see the note in components/conversation.tsx), so

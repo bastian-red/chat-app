@@ -45,6 +45,42 @@ test.describe('messaging', () => {
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
   });
 
+  test('edits and deletes what the reader wrote, and only that', async ({ page }) => {
+    const stamp = String(Date.now());
+    const line = (text: string) => page.getByRole('listitem').filter({ hasText: text });
+    // Away from the seeded conversation, whose one deleted message another spec looks for.
+    await openDemoChannel(page, 'Incidents');
+    await page.getByRole('textbox', { name: 'Message' }).fill(`first try ${stamp}`);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await line(stamp).hover();
+
+    await line(stamp).getByRole('button', { name: /^Edit/ }).click();
+    await page.getByLabel('Correct the text').fill(`second try ${stamp}`);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(line(`second try ${stamp}`).getByText('edited')).toBeVisible();
+    await expect(line(stamp).getByRole('button', { name: /^Edit/ })).toBeFocused();
+
+    // Asked first, with the focus on the way out.
+    await line(stamp)
+      .getByRole('button', { name: /^Delete/ })
+      .click();
+    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(line(stamp)).toBeVisible();
+    await line(stamp)
+      .getByRole('button', { name: /^Delete/ })
+      .click();
+    await page.getByRole('button', { name: 'Yes, delete' }).click();
+    await expect(page.getByText(stamp)).toHaveCount(0);
+
+    // Ana moderates the other channel: she may remove what Bruno said, not rewrite it.
+    await openDemoChannel(page);
+    const his = line('can you take the migration review?');
+    await expect(his.getByText('Mentions you')).toBeVisible();
+    await expect(his.getByRole('button', { name: /^Delete/ })).toHaveCount(1);
+    await expect(his.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
+  });
+
   test('will not send an empty message', async ({ page }) => {
     // Disabled rather than sent-and-refused. A body of 4000 spaces is empty, and
     // the schema trims before it measures, so an empty send would be a round trip

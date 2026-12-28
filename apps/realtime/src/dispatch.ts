@@ -40,7 +40,7 @@
  * the whole reason `services/messaging` throws codes rather than prose.
  */
 import { MessagingError } from '@chat/messaging';
-import type { Ack, ErrorCode, SocketError } from '@chat/shared';
+import { hasNul, type Ack, type ErrorCode, type SocketError } from '@chat/shared';
 import { z } from 'zod';
 
 import type { SlidingWindowLimiter } from './rate-limit';
@@ -105,8 +105,8 @@ export async function dispatch<TPayload, TResult>(
 
   // 2. Parse once, at the boundary.
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    deps.onInternal(event, parsed.error);
+  if (!parsed.success || hasNul(parsed.data)) {
+    deps.onInternal(event, parsed.error ?? 'a NUL character');
     return { ok: false, error: socketError('INVALID', INVALID_MESSAGE, event) };
   }
 

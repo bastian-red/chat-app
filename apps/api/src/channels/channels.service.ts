@@ -269,7 +269,10 @@ export class ChannelsService {
     // The API never writes the roster, so it reads the same hash the gateway
     // maintains and applies the same TTL rule. Absent means offline, which is the
     // honest answer for somebody with no entry.
-    const raw = await this.redis.client.hgetall(`presence:${channelId}`);
+    //
+    // Without Redis nobody can say who is here, and the conversation is still worth
+    // opening: everybody reads as offline until the next heartbeat after it returns.
+    const raw = await this.redis.client.hgetall(`presence:${channelId}`).catch(() => ({}));
     const now = Date.now();
     const ttlMs = this.config.presenceTtlSeconds * 1000;
     const states = new Map<string, PresenceState>();

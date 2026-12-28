@@ -13,21 +13,21 @@ import {
   scratchChannel,
   startGateway,
   waitFor,
-  type GatewayProcess,
+  type AppProcess,
   type Person,
-  type RedisProxy,
+  type Proxy,
 } from './harness';
 
-const health = async (gateway: GatewayProcess): Promise<number> =>
+const health = async (gateway: AppProcess): Promise<number> =>
   (await fetch(`${gateway.url}/health`)).status;
 
-const count = (gateway: GatewayProcess, text: string): number =>
+const count = (gateway: AppProcess, text: string): number =>
   gateway.output().split(text).length - 1;
 
 /** Two gateways lose Redis while Ana is on one, Bruno is on the other, and both are talking. */
 describe('Redis goes away while the gateways are running', () => {
-  let redis: RedisProxy;
-  let gateways: GatewayProcess[] = [];
+  let redis: Proxy;
+  let gateways: AppProcess[] = [];
   let ana: Person;
   let bruno: Person;
   let anas: Socket;

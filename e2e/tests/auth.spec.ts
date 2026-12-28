@@ -41,6 +41,33 @@ test.describe('auth', () => {
     await expect(page.getByText('That email and password do not match an account.')).toBeVisible();
   });
 
+  test('refuses a name nobody can see at sign-up, next to the field', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Create an account' }).click();
+    const name = page.getByLabel('Name');
+    await page.getByLabel('Email').fill('blank-name@chat.test');
+    await page.getByLabel('Password').fill('long-enough-password');
+
+    for (const blank of ['   ', '\u200b', '\u3164']) {
+      await name.fill(blank);
+      await page.getByRole('button', { name: 'Create account' }).click();
+      await expect(name).toHaveAccessibleDescription('A name cannot be blank');
+      await expect(name).toBeFocused();
+      await page.getByLabel('Email').focus();
+    }
+    await expect(page).toHaveURL(/\/signup$/);
+  });
+
+  test('signs up a new person, who is told why there are no channels yet', async ({ page }) => {
+    await page.goto('/signup');
+    await page.getByLabel('Name').fill('  Nadia Roy  ');
+    await page.getByLabel('Email').fill(`nadia-${String(Date.now())}@chat.test`);
+    await page.getByLabel('Password').fill('long-enough-password');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByText('You are not in any channel yet.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign out as Nadia Roy' })).toBeVisible();
+  });
+
   test('sends a signed-out reader to the login page', async ({ page }) => {
     // The browser-side boundary. The data boundary is the API's own token check,
     // so a reader who skipped this redirect would still get a 401 rather than

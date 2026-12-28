@@ -1,10 +1,15 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { channelSummarySchema, unreadBadge } from '@chat/shared';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { apiFetch } from '../../../lib/api';
+import { channelTitle } from '../../../lib/channel-title';
+import { LiveList } from '../../../components/live-list';
 import { auth } from '../../../auth';
+
+export const metadata: Metadata = { title: 'Channels' };
 
 /**
  * The sidebar, as a page.
@@ -32,15 +37,24 @@ export default async function ChannelsPage() {
   return (
     <div className="stack">
       <h1 className="panel-title">Channels</h1>
+      <LiveList />
+      {channels.length === 0 && (
+        <p className="lede">
+          You are not in any channel yet. The person who looks after a channel can add you, and it
+          appears here.
+        </p>
+      )}
       <ul className="channel-list">
         {channels.map((channel) => {
           const badge = unreadBadge(channel.unread);
-          const label = channel.name ?? channel.counterparts.map((p) => p.name).join(', ');
           return (
             <li className="channel-row" key={channel.id}>
-              <Link className="channel-link" href={`/channels/${channel.id}`}>
-                {label}
-              </Link>
+              <span className="channel-text">
+                <Link className="channel-link" href={`/channels/${channel.id}`}>
+                  {channelTitle(channel)}
+                </Link>
+                {channel.topic && <span className="channel-topic">{channel.topic}</span>}
+              </span>
               {/* A count and a word, never a tint. Same rule as presence: state
                   is never carried by colour alone. */}
               {badge === null ? null : (
@@ -53,7 +67,7 @@ export default async function ChannelsPage() {
                   className="mention-marker"
                   aria-label={`${String(channel.unreadMentions)} mentioning you`}
                 >
-                  @
+                  Mention
                 </span>
               )}
             </li>

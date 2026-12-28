@@ -7,17 +7,17 @@
  * operational fact that was true before the process started. Asking at boot
  * means the process fails to start instead, with the reason in the message.
  *
- * `onModuleDestroy` disconnects, so a `SIGTERM` during a rolling restart returns
- * the pool rather than leaving Postgres to time the connections out.
+ * `onApplicationShutdown` disconnects once the last request is answered, so a `SIGTERM`
+ * returns the pool rather than leaving Postgres to time the connections out.
  */
-import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { PrismaClient, pingDatabase, prismaOptions } from '@chat/db';
 
 import { API_CONFIG, type ApiConfig } from '../config/config';
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+export class PrismaService extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
   // A plain constructor parameter, not `import type`. `emitDecoratorMetadata`
   // writes the constructor's parameter types at compile time and Nest resolves
   // dependencies from them; an `import type` erases the class, the metadata
@@ -31,7 +31,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await pingDatabase(this);
   }
 
-  async onModuleDestroy(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     await this.$disconnect();
   }
 }

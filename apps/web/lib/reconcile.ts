@@ -41,8 +41,8 @@ export interface PendingMessage {
   authorName: string;
   /** When the client rendered it, for the relative timestamp until the ack lands. */
   createdAt: string;
-  /** Set when the send was refused, so the row can offer a retry. */
-  failed?: boolean;
+  /** Why the send was refused. The row then offers to try again or to discard it. */
+  failed?: string;
 }
 
 export interface StoredMessage {
@@ -114,16 +114,25 @@ export function refresh(lines: readonly Line[], messages: readonly Message[]): L
   });
 }
 
+/** Drop a line that was never stored. */
+export function discard(lines: readonly Line[], clientMessageId: string): Line[] {
+  return lines.filter((line) => line.kind === 'stored' || line.clientMessageId !== clientMessageId);
+}
+
 /** Add the optimistic line. */
 export function addPending(lines: readonly Line[], pending: PendingMessage): Line[] {
   return [...lines, pending];
 }
 
-/** Mark a pending line as refused, so the row can offer a retry. */
-export function markFailed(lines: readonly Line[], clientMessageId: string): Line[] {
+/** Mark a pending line as refused, or as on its way again when there is no reason. */
+export function markFailed(
+  lines: readonly Line[],
+  clientMessageId: string,
+  reason: string | undefined,
+): Line[] {
   return lines.map((line) =>
     line.kind === 'pending' && line.clientMessageId === clientMessageId
-      ? { ...line, failed: true }
+      ? { ...line, failed: reason }
       : line,
   );
 }
@@ -190,4 +199,10 @@ export function firstGap(lines: readonly Line[]): number | null {
     if (current !== previous + 1) return previous + 1;
   }
   return null;
+}
+
+/** The lowest seq this list holds, or null for an empty one. Earlier pages end before it. */
+export function lowestSeq(lines: readonly Line[]): number | null {
+  const first = lines.find((line): line is StoredMessage => line.kind === 'stored');
+  return first?.message.seq ?? null;
 }

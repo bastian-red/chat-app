@@ -23,8 +23,9 @@
  * fixed sentence plus the field names, which is enough for a form to highlight
  * what to fix and carries none of the values.
  */
+import { hasNul } from '@chat/shared';
 import { BadRequestException, Injectable, type PipeTransform } from '@nestjs/common';
-import type { ZodType } from 'zod';
+import type { ZodSafeParseResult, ZodType } from 'zod';
 
 @Injectable()
 export class ZodPipe<T> implements PipeTransform<unknown, T> {
@@ -32,16 +33,12 @@ export class ZodPipe<T> implements PipeTransform<unknown, T> {
 
   transform(value: unknown): T {
     const parsed = this.schema.safeParse(value);
-    if (parsed.success) return parsed.data;
+    if (parsed.success && !hasNul(parsed.data)) return parsed.data;
 
     // Field names only, de-duplicated, and never the values. An empty path (a
     // whole body of the wrong type) yields no fields rather than the string
     // "undefined".
-    const fields = [
-      ...new Set(
-        parsed.error.issues.map((issue) => issue.path.join('.')).filter((path) => path.length > 0),
-      ),
-    ];
+    const fields = [...new Set(fieldsOf(parsed).filter((path) => path.length > 0))];
 
     throw new BadRequestException({
       code: 'INVALID',
@@ -49,4 +46,12 @@ export class ZodPipe<T> implements PipeTransform<unknown, T> {
       fields,
     });
   }
+}
+
+/** Where the problem is: what the schema refused, or the fields holding a NUL character. */
+function fieldsOf(parsed: ZodSafeParseResult<unknown>): string[] {
+  if (!parsed.success) return parsed.error.issues.map((issue) => issue.path.join('.'));
+  return Object.entries(Object(parsed.data) as object)
+    .filter(([, value]) => hasNul(value))
+    .map(([field]) => field);
 }

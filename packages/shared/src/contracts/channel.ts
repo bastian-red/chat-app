@@ -16,6 +16,7 @@ import { z } from 'zod';
 
 import {
   channelKindSchema,
+  channelNameInputSchema,
   channelNameSchema,
   channelRoleSchema,
   channelSlugSchema,
@@ -191,6 +192,23 @@ export const catchUpSchema = z.object({
 
 export type CatchUp = z.infer<typeof catchUpSchema>;
 
+/**
+ * Messages that were edited or deleted, whenever that was, in the order of the channel.
+ *
+ * A client that was away holds messages it cannot tell are old, and their number has no
+ * limit: a tab left open for a week keeps everything it received. So it asks from its
+ * oldest message on and gets only the ones that changed. Asking "since when" instead would
+ * need a clock both sides agree on, and an edit is stamped before it is committed.
+ *
+ * `complete: false` means there are more, after the last one here.
+ */
+export const changesSchema = z.object({
+  messages: z.array(messageSchema),
+  complete: z.boolean(),
+});
+
+export type Changes = z.infer<typeof changesSchema>;
+
 // --- Requests ---------------------------------------------------------------
 
 export const sendMessageSchema = z.object({
@@ -232,7 +250,7 @@ export const markReadSchema = z.object({
 });
 
 export const createChannelSchema = z.object({
-  name: channelNameSchema,
+  name: channelNameInputSchema,
   slug: channelSlugSchema,
   topic: channelTopicSchema.optional(),
   kind: z.enum(['PUBLIC', 'PRIVATE']),
