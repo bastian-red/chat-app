@@ -54,7 +54,7 @@ export async function signIn(page: Page, email = DEMO_EMAIL, password = DEMO_PAS
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Channels' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Channels', exact: true })).toBeVisible();
   // The list asks for itself again once its socket is up. Leaving in the middle of that
   // makes Firefox abort the next navigation.
   await page.waitForLoadState('networkidle');
@@ -96,6 +96,10 @@ export interface Network {
   loseCatchUps: () => void;
   /** The connection works, but new messages get lost on the way to this person. */
   loseBroadcasts: () => void;
+  /** The connection works, but edits get lost, as when Redis is away between two gateways. */
+  loseEdits: () => void;
+  /** Redis is back: nothing is lost any more, and the gateway says so to every open page. */
+  redisReturns: () => void;
 }
 
 /**
@@ -109,6 +113,7 @@ export async function controlNetwork(context: BrowserContext): Promise<Network> 
   let down = false;
   let losingCatchUps = false;
   let losingBroadcasts = false;
+  let losingEdits = false;
 
   await context.routeWebSocket(/\/socket\.io\//, async (page) => {
     if (down) {
@@ -123,6 +128,7 @@ export async function controlNetwork(context: BrowserContext): Promise<Network> 
     });
     gateway.onMessage((frame) => {
       if (losingBroadcasts && String(frame).includes(SERVER_EVENTS.messageNew)) return;
+      if (losingEdits && String(frame).includes(SERVER_EVENTS.messageUpdated)) return;
       page.send(frame);
     });
   });
@@ -148,6 +154,14 @@ export async function controlNetwork(context: BrowserContext): Promise<Network> 
     },
     loseBroadcasts: () => {
       losingBroadcasts = true;
+    },
+    loseEdits: () => {
+      losingEdits = true;
+    },
+    redisReturns: () => {
+      losingEdits = false;
+      // Socket.io's own frame for an event with no payload.
+      for (const { page } of open) page.send(`42${JSON.stringify([SERVER_EVENTS.resync])}`);
     },
   };
 }

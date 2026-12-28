@@ -96,6 +96,27 @@ for (const scheme of SCHEMES) {
       await scan(page, testInfo, '/channels', scheme);
     });
 
+    test('the pages to start something have no violations', async ({ page }, testInfo) => {
+      await signIn(page);
+      await page.goto('/channels/new');
+      await page.getByRole('button', { name: 'Create channel' }).click();
+      await expect(page.getByLabel('Name')).toBeFocused();
+      await scan(page, testInfo, '/channels/new refused', scheme);
+      await page.goto('/people');
+      await expect(page.getByRole('button', { name: /^Message/ }).first()).toBeVisible();
+      await scan(page, testInfo, '/people', scheme);
+
+      await page.goto('/channels');
+      await page.getByRole('link', { name: DEMO_CHANNEL }).click();
+      await page.getByRole('button', { name: 'Add people' }).click();
+      await page.getByRole('button', { name: 'Search' }).click();
+      await page
+        .getByLabel('Choose files to attach')
+        .setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') });
+      await expect(page.getByRole('button', { name: 'Remove a.txt' })).toBeVisible();
+      await scan(page, testInfo, '/channels/:id adding', scheme);
+    });
+
     test('refusals and questions have no violations', async ({ page }, testInfo) => {
       await page.goto('/signup');
       await page.getByRole('button', { name: 'Create account' }).click();

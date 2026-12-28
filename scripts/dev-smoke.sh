@@ -121,8 +121,11 @@ DEMO_EMAIL="$(seed_const DEMO_EMAIL)"
 DEMO_PASSWORD="$(seed_const DEMO_PASSWORD)"
 DEMO_CHANNEL="$(seed_const DEMO_CHANNEL)"
 DEMO_MESSAGE="$(seed_const DEMO_MESSAGE)"
+# Somebody the demo account can write to: /people lists everybody but the reader.
+SECOND_NAME="$(sed -n "s/.*email: 'bruno@chat.test', name: '\([^']*\)'.*/\1/p" "$SEED")"
 for pair in \
   "DEMO_EMAIL:$DEMO_EMAIL" \
+  "SECOND_NAME:$SECOND_NAME" \
   "DEMO_PASSWORD:$DEMO_PASSWORD" \
   "DEMO_CHANNEL:$DEMO_CHANNEL" \
   "DEMO_MESSAGE:$DEMO_MESSAGE"; do
@@ -400,6 +403,7 @@ for path in "${NAV_PATHS[@]}"; do
   # 200-with-an-empty-shell this whole section exists to catch.
   case "$path" in
     /status) route_needle="postgres" ;;
+    /people) route_needle="$SECOND_NAME" ;;
     *) route_needle="$DEMO_CHANNEL" ;;
   esac
 

@@ -256,6 +256,16 @@ export const createChannelSchema = z.object({
   kind: z.enum(['PUBLIC', 'PRIVATE']),
 });
 
+/** A public channel the reader is not in yet. */
+export const openChannelSchema = z.object({
+  id: idSchema,
+  name: channelNameSchema,
+  topic: channelTopicSchema.nullable(),
+  memberCount: z.number().int().nonnegative(),
+});
+
+export type OpenChannel = z.infer<typeof openChannelSchema>;
+
 export const openDmSchema = z.object({ userId: idSchema });
 
 export const historyQuerySchema = z.object({

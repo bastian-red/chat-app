@@ -97,6 +97,7 @@ const MESSAGE_SELECT = {
   createdAt: true,
   author: { select: { name: true } },
   attachments: {
+    orderBy: { createdAt: 'asc' },
     select: {
       id: true,
       filename: true,
@@ -256,13 +257,6 @@ class PrismaMessagingTx implements MessagingTx {
         authorId: message.authorId,
         clientMessageId: message.clientMessageId,
         body: message.body,
-        // `connect`, not `create`: the rows already exist, uploaded through the
-        // API's upload route before the send. Creating them here would mean a
-        // client could invent an attachment it never uploaded.
-        attachments:
-          message.attachmentIds.length > 0
-            ? { connect: message.attachmentIds.map((id) => ({ id })) }
-            : undefined,
         mentions:
           message.mentions.length > 0
             ? { createMany: { data: message.mentions.map((userId) => ({ userId })) } }
@@ -270,7 +264,21 @@ class PrismaMessagingTx implements MessagingTx {
       },
       select: MESSAGE_SELECT,
     });
-    return toMessage(row);
+    if (message.attachmentIds.length === 0) return toMessage(row);
+
+    // The files were uploaded before the send. Only the author's own, and only those no
+    // message has: a bare `connect` would take a file away from somebody else's message.
+    await this.db.attachment.updateMany({
+      where: {
+        id: { in: message.attachmentIds },
+        uploadedById: message.authorId,
+        messageId: null,
+      },
+      data: { messageId: row.id },
+    });
+    return toMessage(
+      await this.db.message.findUniqueOrThrow({ where: { id: row.id }, select: MESSAGE_SELECT }),
+    );
   }
 
   async messageByClientId(channelId: string, clientMessageId: string): Promise<MessageRow | null> {

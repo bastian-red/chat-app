@@ -3,6 +3,7 @@
 import { canActOnMessage, formatTimeOfDay, isBlank, type ChannelRole } from '@chat/shared';
 import { useEffect, useRef, useState } from 'react';
 
+import { AttachmentList } from './attachment-list';
 import type { Line, PendingMessage } from '../lib/reconcile';
 
 interface Props {
@@ -22,7 +23,14 @@ export function MessageRow({ line, onRetry, onDiscard, ...rest }: Props) {
   return (
     <li className="message message-pending" data-failed={line.failed ? 'true' : undefined}>
       <span className="message-author">{line.authorName}</span>
-      <span className="message-body">{line.body}</span>
+      <span className="message-body">
+        {line.body}
+        {line.files?.map(({ id, filename }) => (
+          <span className="attachment-pending" key={id}>
+            {filename}
+          </span>
+        ))}
+      </span>
       {/* A word, not a spinner: "sending" and "not sent" have to be tellable
           apart without colour and without motion. */}
       {line.failed === undefined ? (
@@ -115,7 +123,10 @@ function StoredRow({
           </button>
         </form>
       ) : (
-        <span className="message-body">{deleted ? 'This message was deleted' : message.body}</span>
+        <div className="message-body">
+          {deleted ? 'This message was deleted' : message.body}
+          <AttachmentList attachments={message.attachments} />
+        </div>
       )}
       {mentioned && <span className="mention-marker">Mentions you</span>}
       {/* "edited" as a word rather than a tint. Same rule as presence: state is

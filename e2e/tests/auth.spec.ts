@@ -11,7 +11,7 @@ test.describe('auth', () => {
   test('signs in and lands on the channel list', async ({ page }) => {
     await signIn(page);
 
-    await expect(page.getByRole('heading', { name: 'Channels' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Channels', exact: true })).toBeVisible();
   });
 
   test('refuses a wrong password without saying which half was wrong', async ({ page }) => {

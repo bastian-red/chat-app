@@ -9,6 +9,7 @@ import type { Redis } from 'ioredis';
 
 export class RedisOutage {
   private down = false;
+  private onBack: () => void = () => undefined;
 
   constructor(private readonly clients: readonly Redis[]) {
     for (const client of clients) {
@@ -29,7 +30,13 @@ export class RedisOutage {
     if (!this.down || this.clients.some((client) => client.status !== 'ready')) return;
     this.down = false;
     console.warn('[realtime] Redis is back');
+    this.onBack();
   };
+
+  /** What to do once an outage is over. */
+  whenBack(work: () => void): void {
+    this.onBack = work;
+  }
 
   /**
    * The client, with commands that report a failure instead of rejecting.

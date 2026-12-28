@@ -94,7 +94,9 @@ export class AuthController {
           : {
               OR: [
                 { name: { contains: term, mode: 'insensitive' } },
-                { email: { contains: term, mode: 'insensitive' } },
+                // The whole address or nothing. Part of one would let anybody work out
+                // the rest of it a letter at a time.
+                { email: { equals: term, mode: 'insensitive' } },
               ],
             }),
       },

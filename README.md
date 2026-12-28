@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/bastian-red/chat-app/actions/workflows/ci.yml/badge.svg)](https://github.com/bastian-red/chat-app/actions/workflows/ci.yml)
 
-Public and private channels, direct messages, presence, typing indicators, paginated
-history and file uploads. Next.js 16, NestJS 11 and a Socket.io gateway over PostgreSQL 16
+Public and private channels that anyone can open or join, a people directory, direct
+messages, presence, typing indicators, paginated history and file uploads. Next.js 16, NestJS 11 and a Socket.io gateway over PostgreSQL 16
 and Redis 7, in a pnpm/Turborepo monorepo.
 
 The named challenge is **horizontal WebSocket scaling with Redis pub/sub and ordered
@@ -49,16 +49,16 @@ product is those two disagreeing.
 
 ## The eight properties, and the test that proves each
 
-| #   | Property                                                    | Where it lives                                                                                    | What proves it                                                                                                                     |
-| --- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | 24 simultaneous senders get exactly the seq set `1..24`     | the row lock in `allocateSeq`                                                                     | fires 24 concurrent sends at one channel; every seq distinct, no gap, `next_seq` left at 25, every body stored once                |
-| 2   | A message sent on `:4100` reaches a client on `:4101`       | `@socket.io/redis-adapter` over two separate processes                                            | deleting `io.adapter(...)` turns **5** integration specs red and leaves the other 45 green, including the concurrency proof        |
-| 3   | A resend after a dropped ack is not a second message        | `@@unique([channelId, clientMessageId])`, caught rather than avoided                              | the same client id sent twice **concurrently** yields one row; one answer carries `duplicate: true` and the same seq               |
-| 4   | The roster forgets somebody who stopped heartbeating        | a per-field timestamp in a Redis hash, swept on read                                              | a client closes without leaving; the roster drops them within `PRESENCE_TTL_SECONDS`, against a real Redis                         |
-| 5   | A reconnect catches up with no gap and no duplicate         | `services/sequencing` + `channel.catchup`, bounded                                                | a second person's connection is closed, three messages are sent, it returns: all three appear in order, each once, none unread     |
-| 6   | Every state is legible with no colour perception at all     | `presence-words.ts`, and words beside every dot                                                   | the gate lane asserts light `online` and `offline` are **the same pixel** (1.00 contrast), which is why the word carries the state |
-| 7   | Edits and deletions made while a reader was away arrive too | `channel.changes`: after a join, the client asks for what changed since its oldest loaded message | the third message of a long history is edited while a reader is offline, and is right on return with no reload                     |
-| 8   | Redis down does not take the REST API down                  | rate limits counted in each process until Redis returns; Postgres down answers 503                | `api-outage.integration.test.ts` cuts each connection, checks the answers, restores it, and stops the process with SIGTERM         |
+| #   | Property                                                    | Where it lives                                                                                                           | What proves it                                                                                                                     |
+| --- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 24 simultaneous senders get exactly the seq set `1..24`     | the row lock in `allocateSeq`                                                                                            | fires 24 concurrent sends at one channel; every seq distinct, no gap, `next_seq` left at 25, every body stored once                |
+| 2   | A message sent on `:4100` reaches a client on `:4101`       | `@socket.io/redis-adapter` over two separate processes                                                                   | deleting `io.adapter(...)` turns **5** integration specs red and leaves the rest green, including the concurrency proof        |
+| 3   | A resend after a dropped ack is not a second message        | `@@unique([channelId, clientMessageId])`, caught rather than avoided                                                     | the same client id sent twice **concurrently** yields one row; one answer carries `duplicate: true` and the same seq               |
+| 4   | The roster forgets somebody who stopped heartbeating        | a per-field timestamp in a Redis hash, swept on read                                                                     | a client closes without leaving; the roster drops them within `PRESENCE_TTL_SECONDS`, against a real Redis                         |
+| 5   | A reconnect catches up with no gap and no duplicate         | `services/sequencing` + `channel.catchup`, bounded                                                                       | a second person's connection is closed, three messages are sent, it returns: all three appear in order, each once, none unread     |
+| 6   | Every state is legible with no colour perception at all     | `presence-words.ts`, and words beside every dot                                                                          | the gate lane asserts light `online` and `offline` are **the same pixel** (1.00 contrast), which is why the word carries the state |
+| 7   | Edits and deletions made while a reader was away arrive too | `channel.changes`: after a join, or when Redis returns, the client asks for what changed since its oldest loaded message | the third message of a long history is edited while a reader is offline, and is right on return with no reload                     |
+| 8   | Redis down does not take the REST API down                  | rate limits counted in each process until Redis returns; Postgres down answers 503                                       | `api-outage.integration.test.ts` cuts each connection, checks the answers, restores it, and stops the process with SIGTERM         |
 
 ## The one that is easy to fake
 
@@ -230,7 +230,7 @@ docker compose -f infra/docker-compose.yml --profile app up -d --build
 Five lanes, different budgets.
 
 ```bash
-pnpm test                  # gate lane: 546 unit tests, no network, no database
+pnpm test                  # gate lane: 574 unit tests, no network, no database
 pnpm env:contract          # the environment contract, free and instant
 pnpm scan:invisible        # a character you cannot see is a bug you cannot review
 ./scripts/dev-smoke.sh     # boots the documented `pnpm dev` and asserts a live conversation
@@ -240,10 +240,10 @@ pnpm scan:invisible        # a character you cannot see is a bug you cannot revi
 
 | Lane        | Count     | What only it can prove                                                    |
 | ----------- | --------- | ------------------------------------------------------------------------- |
-| Unit        | 546       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
+| Unit        | 574       | the reorder buffer, the role matrix, DM keys, TTL arithmetic, the palette |
 | Environment | 1         | every name the code reads is declared and documented, in four directions  |
 | Dev smoke   | 1         | the README's own command produces a working, live app                     |
-| Integration | 73        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
+| Integration | 81        | concurrency, idempotency, cross-replica delivery, TTLs, schema invariants |
 | E2E         | 2 engines | the flows a person performs, two contexts at once, zero axe violations    |
 
 Three things this suite does deliberately:

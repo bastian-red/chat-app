@@ -692,6 +692,17 @@ time,
   padding: 0;
 }
 
+/* Three links, the name and the button do not fit in 390 px with a desk's gaps. */
+@media (max-width: 40rem) {
+  .shell-header {
+    gap: var(--s-2);
+  }
+
+  .nav-list {
+    gap: 0;
+  }
+}
+
 .nav-link {
   color: var(--muted);
   text-decoration: none;
@@ -761,6 +772,16 @@ time,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.person-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.row-action {
+  display: grid;
+  justify-items: end;
 }
 
 .channel-link:hover {
@@ -1047,13 +1068,64 @@ time,
 
 .composer {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s-2);
   padding-top: var(--s-2);
   border-top: 1px solid var(--rule);
 }
 
+.composer-files,
+.composer-problems {
+  flex: 1 0 100%;
+}
+
+.composer-files,
+.attachments,
+.candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: var(--t-sm);
+}
+
+.composer-files > li,
+.attachments > li {
+  min-width: 0;
+}
+
+.composer-file-name,
+.attachment-link,
+.attachment-pending {
+  overflow-wrap: anywhere;
+}
+
+.attachment-link {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A picture is a preview. The link under it has the whole file. */
+.attachment-image {
+  display: block;
+  max-width: min(100%, 20rem);
+  max-height: 15rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.attachment-pending {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: var(--t-sm);
+}
+
 .composer-input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   font: inherit;
   font-family: var(--font-ui);
@@ -1097,6 +1169,48 @@ time,
 .field-input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: var(--measure);
+}
+
+.search .field-label {
+  flex: 1 0 100%;
+}
+
+.search .field-input {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.add-people {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-2);
+}
+
+.add-people .search {
+  width: 100%;
+}
+
+.choices {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
 }
 
 .field-error {

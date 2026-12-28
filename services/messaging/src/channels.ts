@@ -162,3 +162,23 @@ export async function addMember(
     await tx.addMember(input.channelId, input.userId, input.role ?? 'MEMBER');
   });
 }
+
+/**
+ * Join a public channel, without being added by anybody.
+ *
+ * A private channel and one that does not exist get the same answer, so nobody can find
+ * out which private channels there are by trying ids.
+ */
+export async function joinChannel(
+  repository: MessagingRepository,
+  { channelId, userId }: { channelId: string; userId: string },
+): Promise<void> {
+  await repository.withTransaction(async (tx) => {
+    if (await tx.member(channelId, userId)) return;
+    const channel = await tx.channel(channelId);
+    if (channel?.kind !== 'PUBLIC') {
+      throw new MessagingError('NOT_FOUND', 'There is no channel like that to join.');
+    }
+    await tx.addMember(channelId, userId, 'MEMBER');
+  });
+}

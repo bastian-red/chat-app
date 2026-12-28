@@ -23,7 +23,7 @@ export default function StatusLayout({ children }: { children: ReactNode }) {
     <div className="shell">
       <header className="shell-header">
         <span className="shell-brand">chat</span>
-        <Nav current="/status" />
+        <Nav />
       </header>
       <main className="shell-main" id="main">
         {children}

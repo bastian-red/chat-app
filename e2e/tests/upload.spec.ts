@@ -4,12 +4,10 @@ import { expect, openDemoChannel, signIn, test } from '../fixtures';
 import { apiBaseUrl } from '../playwright.config';
 
 /**
- * Uploads, through the API rather than the composer.
+ * Uploads, through the API rather than the composer, which `people-files.spec.ts` covers.
  *
- * The composer has no attach control yet, so these drive the route directly with
- * a signed-in request. That is not a shortcut around a UI check: the properties
- * worth proving here are all server-side, and every one of them is invisible from
- * a browser.
+ * The properties worth proving here are all server-side, and every one of them is
+ * invisible from a browser.
  *
  * The token comes from the web app's own `/api/socket-token` route, which mints
  * for the caller's session. It is the same token the socket handshake carries --

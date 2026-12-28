@@ -39,6 +39,7 @@ import {
   type Member,
   type Message,
   type MessageSendAck,
+  type OpenChannel,
 } from '@chat/shared';
 import type { TokenUser } from '@chat/shared/server';
 import { z } from 'zod';
@@ -108,6 +109,12 @@ export class ChannelsController {
     return this.channels.openDirect(user.id, input.userId);
   }
 
+  /** Before `:channelId`, which would take the word for an id. */
+  @Get('open')
+  open(@CurrentUser() user: TokenUser): Promise<OpenChannel[]> {
+    return this.channels.open(user.id);
+  }
+
   @Get(':channelId')
   view(
     @CurrentUser() user: TokenUser,
@@ -132,6 +139,14 @@ export class ChannelsController {
     @Body(new ZodPipe(addMemberSchema)) input: { userId: string },
   ): Promise<Member[]> {
     return this.channels.addMember(channelId, user.id, input.userId);
+  }
+
+  @Post(':channelId/join')
+  join(
+    @CurrentUser() user: TokenUser,
+    @Param('channelId') channelId: string,
+  ): Promise<ChannelView> {
+    return this.channels.join(channelId, user.id);
   }
 
   @Get(':channelId/messages')

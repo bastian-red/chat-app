@@ -29,6 +29,7 @@ import { Transform, type Readable } from 'node:stream';
 
 import { Inject, Injectable } from '@nestjs/common';
 import { MessagingError } from '@chat/messaging';
+import { fileSize } from '@chat/shared';
 
 import { API_CONFIG, type ApiConfig } from '../config/config';
 import { PrismaService } from '../infra/prisma.service';
@@ -37,7 +38,7 @@ import { uploadRoot } from '../config/boot';
 
 export class UploadTooLargeError extends Error {
   constructor(readonly limit: number) {
-    super(`That file is larger than the ${String(limit)} byte limit.`);
+    super(`That file is too big. The limit is ${fileSize(limit)}.`);
     this.name = 'UploadTooLargeError';
   }
 }

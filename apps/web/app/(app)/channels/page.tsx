@@ -1,13 +1,15 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { channelSummarySchema, unreadBadge } from '@chat/shared';
+import { channelSummarySchema, openChannelSchema, unreadBadge } from '@chat/shared';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { apiFetch } from '../../../lib/api';
 import { channelTitle } from '../../../lib/channel-title';
+import { ActionButton } from '../../../components/action-button';
 import { LiveList } from '../../../components/live-list';
 import { auth } from '../../../auth';
+import { joinChannel } from '../actions';
 
 export const metadata: Metadata = { title: 'Channels' };
 
@@ -28,11 +30,11 @@ export default async function ChannelsPage() {
   if (!session?.user) redirect('/login');
   const user = session.user;
 
-  const channels = await apiFetch(
-    { id: user.id, email: user.email, name: user.name },
-    '/channels',
-    z.array(channelSummarySchema),
-  );
+  const caller = { id: user.id, email: user.email, name: user.name };
+  const [channels, open] = await Promise.all([
+    apiFetch(caller, '/channels', z.array(channelSummarySchema)),
+    apiFetch(caller, '/channels/open', z.array(openChannelSchema)),
+  ]);
 
   return (
     <div className="stack">
@@ -40,8 +42,8 @@ export default async function ChannelsPage() {
       <LiveList />
       {channels.length === 0 && (
         <p className="lede">
-          You are not in any channel yet. The person who looks after a channel can add you, and it
-          appears here.
+          You are not in any channel yet. Create one, join one, or write to somebody. When a person
+          adds you to a channel, it appears here.
         </p>
       )}
       <ul className="channel-list">
@@ -74,6 +76,37 @@ export default async function ChannelsPage() {
           );
         })}
       </ul>
+      <div className="actions">
+        <Link className="button" href="/channels/new">
+          New channel
+        </Link>
+        <Link className="button" href="/people">
+          Write to somebody
+        </Link>
+      </div>
+      {open.length > 0 && (
+        <section className="stack" aria-labelledby="open-channels">
+          <h2 className="panel-title" id="open-channels">
+            Channels you can join
+          </h2>
+          <ul className="channel-list">
+            {open.map((channel) => (
+              <li className="channel-row" key={channel.id}>
+                <span className="channel-text">
+                  <span className="person-name">{channel.name}</span>
+                  <span className="channel-topic">
+                    {channel.memberCount} {channel.memberCount === 1 ? 'member' : 'members'}
+                    {channel.topic && `. ${channel.topic}`}
+                  </span>
+                </span>
+                <ActionButton action={joinChannel.bind(null, channel.id)}>
+                  Join<span className="sr-only"> {channel.name}</span>
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

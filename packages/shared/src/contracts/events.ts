@@ -104,6 +104,8 @@ export const SERVER_EVENTS = {
   //     limiter and the eslint rule that keeps literals out of e2e/ both key off
   //     that shape, and one exception is an exception each of them has to carry.
   error: 'server.error',
+  /** "You may have missed things while your socket was open. Ask again." No payload. */
+  resync: 'server.resync',
 } as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[keyof typeof CLIENT_EVENTS];

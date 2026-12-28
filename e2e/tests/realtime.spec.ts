@@ -180,6 +180,36 @@ test.describe('two people in one channel', () => {
     await other.close();
   });
 
+  test('an edit lost while Redis was away appears when it returns, with the same socket', async ({
+    page,
+    browser,
+  }) => {
+    await signIn(page);
+    await openDemoChannel(page, 'Incidents');
+    const other = await browser.newContext();
+    const network = await controlNetwork(other);
+    const theirs = await asSecondPerson(other);
+    await openDemoChannel(theirs, 'Incidents');
+
+    const stamp = String(Date.now());
+    await sendAndStore(page, `before ${stamp}`);
+    await expect(theirs.getByText(`before ${stamp}`)).toBeVisible();
+
+    network.loseEdits();
+    const mine = page.getByRole('listitem').filter({ hasText: stamp });
+    await mine.hover();
+    await mine.getByRole('button', { name: /^Edit/ }).click();
+    await page.getByLabel('Correct the text').fill(`after ${stamp}`);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText(`after ${stamp}`)).toBeVisible();
+    await expect(theirs.getByText(stamp)).toHaveText(`before ${stamp}`);
+
+    network.redisReturns();
+    await expect(theirs.getByText(stamp)).toHaveText(`after ${stamp}`);
+    await expect(theirs.getByText('Live', { exact: true })).toBeVisible();
+    await other.close();
+  });
+
   test('edits and deletions made while a reader is offline appear when they return', async ({
     page,
     browser,
@@ -379,7 +409,7 @@ test.describe('two people in one channel', () => {
     await openDemoChannel(page);
     await sendAndStore(theirs, `@anaruiz look here ${stamp}`);
     await page.getByRole('link', { name: 'Somebody mentioned you in another channel' }).click();
-    await expect(page.getByRole('heading', { name: 'Channels' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Channels', exact: true })).toBeVisible();
     await other.close();
   });
 

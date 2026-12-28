@@ -34,8 +34,15 @@
  * messages are added above without moving the text, and a new one scrolls the list only
  * when the reader was already at the end of it.
  */
-import { CLIENT_EVENTS, SERVER_EVENTS, isBlank } from '@chat/shared';
-import { formatDay, today } from '@chat/shared';
+import {
+  CLIENT_EVENTS,
+  SERVER_EVENTS,
+  can,
+  filesOnlyBody,
+  formatDay,
+  isBlank,
+  today,
+} from '@chat/shared';
 import Link from 'next/link';
 import {
   useCallback,
@@ -46,10 +53,19 @@ import {
   useState,
   type UIEvent,
 } from 'react';
-import type { Changes, ChannelView, JoinAck, Message, MessageSendAck } from '@chat/shared';
+import type {
+  Changes,
+  ChannelView,
+  JoinAck,
+  MemberChanged,
+  Message,
+  MessageSendAck,
+} from '@chat/shared';
 
 import { loadEarlier } from '../app/(app)/channels/[channelId]/actions';
 import { channelTitle } from '../lib/channel-title';
+import { AddPeople } from './add-people';
+import { Composer } from './composer';
 import { MessageRow } from './message-row';
 import { PresenceChip } from './presence-chip';
 import {
@@ -64,6 +80,7 @@ import {
   replace,
   type Line,
 } from '../lib/reconcile';
+import type { UploadedFile } from '../lib/upload';
 import { useChatSocket } from '../lib/use-chat-socket';
 
 interface Props {
@@ -89,7 +106,6 @@ export function Conversation({ view, viewer }: Props) {
   const [members, setMembers] = useState(view.members);
   const [typing, setTyping] = useState<TypingEntry[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
   const [hasEarlier, setHasEarlier] = useState(view.hasMore);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
@@ -135,11 +151,16 @@ export function Conversation({ view, viewer }: Props) {
       }
     };
 
-    void socket.send<JoinAck>(CLIENT_EVENTS.channelJoin, { channelId: view.id }).then((ack) => {
-      if (!ack.ok) return;
-      setServerSeq(ack.data.lastSeq);
-      void catchUpOnChanges();
-    });
+    const join = (): void => {
+      void socket.send<JoinAck>(CLIENT_EVENTS.channelJoin, { channelId: view.id }).then((ack) => {
+        if (!ack.ok) return;
+        setServerSeq(ack.data.lastSeq);
+        void catchUpOnChanges();
+      });
+    };
+    join();
+    // The gateways lost each other for a while with this socket still open.
+    const offResync = socket.on(SERVER_EVENTS.resync, join);
 
     const offNew = socket.on(SERVER_EVENTS.messageNew, (payload: { message: Message }) => {
       const { channelId, author, mentions } = payload.message;
@@ -184,7 +205,13 @@ export function Conversation({ view, viewer }: Props) {
       },
     );
 
+    const offMembers = socket.on(SERVER_EVENTS.memberChanged, (payload: MemberChanged) => {
+      if (payload.channelId === view.id) setMembers(payload.members);
+    });
+
     return () => {
+      offResync();
+      offMembers();
       offNew();
       offUpdated();
       offDeleted();
@@ -334,11 +361,12 @@ export function Conversation({ view, viewer }: Props) {
 
   /** Safe to repeat: the server answers a second send of one id with the first message. */
   const deliver = useCallback(
-    async (clientMessageId: string, body: string) => {
+    async (clientMessageId: string, body: string, files: readonly UploadedFile[] = []) => {
       const ack = await socket.send<MessageSendAck>(CLIENT_EVENTS.messageSend, {
         channelId: view.id,
         clientMessageId,
         body,
+        ...(files.length === 0 ? {} : { attachmentIds: files.map(({ id }) => id) }),
       });
       setLines((current) =>
         ack.ok
@@ -350,9 +378,8 @@ export function Conversation({ view, viewer }: Props) {
   );
 
   const send = useCallback(
-    (body: string) => {
-      const trimmed = body.trim();
-      if (isBlank(trimmed)) return;
+    (text: string, files: readonly UploadedFile[]) => {
+      const body = isBlank(text) ? filesOnlyBody(files.length) : text.trim();
 
       // Generated before the send and reused by every retry. This is the whole
       // idempotency mechanism: `@@unique([channelId, clientMessageId])` is what
@@ -363,14 +390,14 @@ export function Conversation({ view, viewer }: Props) {
         addPending(current, {
           kind: 'pending',
           clientMessageId,
-          body: trimmed,
+          body,
+          files,
           authorId: viewer.id,
           authorName: viewer.name,
           createdAt: new Date().toISOString(),
         }),
       );
-      setDraft('');
-      void deliver(clientMessageId, trimmed);
+      void deliver(clientMessageId, body, files);
     },
     [deliver, viewer.id, viewer.name],
   );
@@ -391,7 +418,6 @@ export function Conversation({ view, viewer }: Props) {
    */
   const onDraftChange = useCallback(
     (value: string) => {
-      setDraft(value);
       const now = Date.now();
       if (value !== '' && now - typingSentAt.current > 2000) {
         typingSentAt.current = now;
@@ -422,6 +448,9 @@ export function Conversation({ view, viewer }: Props) {
             </li>
           ))}
         </ul>
+        {view.kind !== 'DM' && can(view.role, 'channel.manageMembers') && (
+          <AddPeople channelId={view.id} memberIds={members.map(({ userId }) => userId)} />
+        )}
       </header>
 
       {/*
@@ -514,7 +543,7 @@ export function Conversation({ view, viewer }: Props) {
                 role={view.role}
                 onRetry={(line) => {
                   setLines((current) => markFailed(current, line.clientMessageId, undefined));
-                  void deliver(line.clientMessageId, line.body);
+                  void deliver(line.clientMessageId, line.body, line.files);
                 }}
                 onDiscard={(line) => {
                   setLines((current) => discard(current, line.clientMessageId));
@@ -549,31 +578,7 @@ export function Conversation({ view, viewer }: Props) {
           : `${typing.map((entry) => entry.name).join(', ')} ${typing.length === 1 ? 'is' : 'are'} typing`}
       </p>
 
-      <form
-        className="composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send(draft);
-        }}
-      >
-        <label className="sr-only" htmlFor="composer-input">
-          Message
-        </label>
-        <input
-          id="composer-input"
-          className="composer-input"
-          value={draft}
-          onChange={(event) => {
-            onDraftChange(event.target.value);
-          }}
-          placeholder="Write a message"
-          maxLength={4000}
-          autoComplete="off"
-        />
-        <button className="button button-primary" type="submit" disabled={isBlank(draft)}>
-          Send
-        </button>
-      </form>
+      <Composer onChange={onDraftChange} onSend={send} />
     </div>
   );
 }

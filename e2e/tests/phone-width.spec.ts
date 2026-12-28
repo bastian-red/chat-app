@@ -50,7 +50,19 @@ test.describe('at 390 px', () => {
     await expect(page.getByRole('link', { name: DEMO_CHANNEL })).toBeVisible();
     expect(await cutOff(page)).toEqual([]);
 
+    for (const route of ['/channels/new', '/people']) {
+      await page.goto(route);
+      await expect(page.locator('.field-input').first()).toBeVisible();
+      expect(await cutOff(page), route).toEqual([]);
+    }
+
     await openDemoChannel(page);
+    await page.getByLabel('Choose files to attach').setInputFiles({
+      name: `${'long-name-'.repeat(12)}.txt`,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('a'),
+    });
+    await expect(page.getByRole('list', { name: 'Files to send' })).toContainText('long-name');
     expect(await cutOff(page)).toEqual([]);
     // Only the messages scroll. The page does not.
     await page.mouse.move(195, 400);

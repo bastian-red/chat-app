@@ -23,3 +23,17 @@
 export function attachmentPath(attachmentId: string): string {
   return `/attachments/${attachmentId}`;
 }
+
+/** `640 bytes`, `3.4 KB`, `10 MB`: what a person needs to know before opening a file. */
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} ${bytes === 1 ? 'byte' : 'bytes'}`;
+  // Past 1023.5 KB the rounded number would read "1024 KB".
+  const inMegabytes = bytes >= 1023.5 * 1024;
+  const value = bytes / (inMegabytes ? 1024 * 1024 : 1024);
+  const shown = value < 10 ? Number(value.toFixed(1)) : Math.round(value);
+  return `${String(shown)} ${inMegabytes ? 'MB' : 'KB'}`;
+}
+
+/** What a message says when somebody sends files and writes nothing beside them. */
+export const filesOnlyBody = (count: number): string =>
+  count === 1 ? 'Sent a file' : `Sent ${String(count)} files`;

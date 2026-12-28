@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 /**
  * The signed-in navigation.
@@ -15,10 +18,12 @@ import Link from 'next/link';
  */
 export const NAV = [
   { href: '/channels', label: 'Channels' },
+  { href: '/people', label: 'People' },
   { href: '/status', label: 'Status' },
 ] as const;
 
-export function Nav({ current }: { current: string }) {
+export function Nav() {
+  const current = usePathname();
   return (
     <nav className="nav" aria-label="Main">
       <ul className="nav-list">

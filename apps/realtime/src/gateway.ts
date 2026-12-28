@@ -133,6 +133,9 @@ export interface Gateway {
   close: () => Promise<void>;
 }
 
+/** How long after Redis returns every page is told to ask for what it missed. */
+const RESYNC_DELAY_MS = 1000;
+
 /**
  * The classifier `services/messaging` uses to tell a duplicate from a collision.
  *
@@ -187,6 +190,18 @@ export function createGateway(deps: GatewayDeps): Gateway {
     onFailure: (event, error) => {
       console.error(`[realtime] broadcast failed for ${event}`, error);
     },
+  });
+
+  // The sockets stayed open, so nothing tells the pages that they missed anything. New
+  // messages leave a gap they can see; an edit or a deletion leaves none.
+  //
+  // To every gateway and not only this one: gateways come back at different moments, and the
+  // last to return is the one that knows its edits reached nobody. A moment later, because
+  // the subscriptions are renewed after the connection is.
+  outage.whenBack(() => {
+    setTimeout(() => {
+      io.emit(SERVER_EVENTS.resync);
+    }, RESYNC_DELAY_MS).unref();
   });
 
   const limiters = new SocketLimiters(config.socketEventRateLimit);

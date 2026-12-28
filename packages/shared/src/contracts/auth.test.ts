@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { registerSchema, sessionUserSchema } from './auth';
-import { hasNul, isBlank, messageBodySchema } from './primitives';
+import { channelSlugSchema, hasNul, isBlank, messageBodySchema, slugFor } from './primitives';
 
 const account = { email: 'new@chat.test', password: 'a-long-enough-password' };
 
@@ -49,4 +49,14 @@ describe('text nobody can see', () => {
 it('finds a NUL character anywhere in a payload', () => {
   expect(hasNul({ a: [{ b: 'x\0y' }] })).toBe(true);
   expect(hasNul({ a: ['x', 1, null] })).toBe(false);
+});
+
+it.each([
+  ['Diseño y Producto', 'diseno-y-producto'],
+  ['  #general!  ', 'general'],
+  ['田中', 'channel'],
+  [`${'a'.repeat(39)} bc`, 'a'.repeat(39)],
+])('turns the name %j into the address %s', (name, slug) => {
+  expect(slugFor(name)).toBe(slug);
+  expect(channelSlugSchema.safeParse(slug).success).toBe(true);
 });

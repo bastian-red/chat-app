@@ -27,7 +27,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <div className="shell">
       <header className="shell-header">
         <span className="shell-brand">chat</span>
-        <Nav current="/channels" />
+        <Nav />
         <form
           action={async () => {
             'use server';

@@ -132,6 +132,19 @@ export const channelSlugSchema = z
     'Use lowercase letters, digits and hyphens; start and end with a letter or digit',
   );
 
+/**
+ * The address a channel gets from its name. A name with no Latin letters or digits in it
+ * gives none, and `channel` stands in.
+ */
+export const slugFor = (name: string): string =>
+  name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, '') || 'channel';
+
 export const channelNameSchema = z.string().min(1).max(80);
 /** What a person sends. Stricter than what the API answers, so older rows still load. */
 export const channelNameInputSchema = channelNameSchema.refine(

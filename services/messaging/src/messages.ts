@@ -115,6 +115,7 @@ export async function sendMessage(
         }
 
         const mentions = mentionsIn(input.body, members, input.authorId);
+        const attachmentIds = [...new Set(input.attachmentIds)];
         const seq = await tx.allocateSeq(input.channelId);
 
         const message = await tx.insertMessage({
@@ -123,9 +124,17 @@ export async function sendMessage(
           authorId: input.authorId,
           clientMessageId: input.clientMessageId,
           body: input.body,
-          attachmentIds: input.attachmentIds ?? [],
+          attachmentIds,
           mentions,
         });
+        // Fewer came back than were asked for: one is somebody else's upload, or already
+        // hangs from another message. Throwing here undoes the insert.
+        if (message.attachments.length !== attachmentIds.length) {
+          throw new MessagingError(
+            'INVALID',
+            'One of those files is no longer available. Attach it again.',
+          );
+        }
 
         return {
           message,

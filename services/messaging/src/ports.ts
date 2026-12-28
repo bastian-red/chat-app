@@ -86,6 +86,7 @@ export interface NewMessage {
   authorId: string;
   clientMessageId: string;
   body: string;
+  /** Uploads of this author that hang from no message yet. The adapter ignores any other. */
   attachmentIds: string[];
   mentions: string[];
 }

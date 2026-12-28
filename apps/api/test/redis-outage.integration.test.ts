@@ -106,8 +106,13 @@ describe('Redis goes away while the gateways are running', () => {
     }
   });
 
-  it('recovers by itself when Redis returns', async () => {
+  it('recovers by itself when Redis returns, and tells every open page to ask again', async () => {
+    // Their sockets never closed, so this is the only thing that brings back an edit.
+    const told = Promise.all(
+      [anas, brunos].map((socket) => waitFor(socket, SERVER_EVENTS.resync, () => true, 20_000)),
+    );
     await redis.restore();
+    await told;
     await vi.waitFor(
       async () => {
         expect(await Promise.all(gateways.map(health))).toEqual([200, 200]);

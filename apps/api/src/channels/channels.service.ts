@@ -24,6 +24,7 @@ import {
   addMember,
   attachmentUrl,
   createChannel,
+  joinChannel,
   loadChannelView,
   openDm,
   presentChannelSummary,
@@ -31,13 +32,19 @@ import {
   presentMessage,
   type MessagingRepository,
 } from '@chat/messaging';
-import { CHANNEL_DM_KEY_UNIQUE, CHANNEL_SLUG_UNIQUE, isUniqueViolation } from '@chat/db';
+import {
+  CHANNEL_DM_KEY_UNIQUE,
+  CHANNEL_SLUG_UNIQUE,
+  isForeignKeyViolation,
+  isUniqueViolation,
+} from '@chat/db';
 import {
   can,
   type ChannelSummary,
   type ChannelView,
   type HistoryPage,
   type Member,
+  type OpenChannel,
   type PresenceState,
 } from '@chat/shared';
 
@@ -57,6 +64,22 @@ import { RedisService } from '../infra/redis.service';
  */
 const DM_CLASSIFIER = {
   isDuplicateDmKey: (error: unknown) => isUniqueViolation(error, CHANNEL_DM_KEY_UNIQUE),
+};
+
+/** More than anybody reads through, and a bound on what one request can return. */
+const MAX_OPEN_CHANNELS = 100;
+
+/** The id came from a list that may be old by now: the account can be gone. */
+const refuseUnknownPerson = (error: unknown): never => {
+  if (isForeignKeyViolation(error)) {
+    throw new MessagingError('NOT_FOUND', 'That person does not have an account any more.');
+  }
+  throw error;
+};
+
+/** Two clicks at once both want the row. One of them wrote it, which is what both asked for. */
+const ignoreAlreadyIn = (error: unknown): void => {
+  if (!isUniqueViolation(error)) throw error;
 };
 
 @Injectable()
@@ -176,6 +199,30 @@ export class ChannelsService {
     }
   }
 
+  /** The public channels this person is not in, by name. */
+  async open(userId: string): Promise<OpenChannel[]> {
+    const rows = await this.prisma.channel.findMany({
+      where: { kind: 'PUBLIC', members: { none: { userId } } },
+      select: { id: true, name: true, topic: true, _count: { select: { members: true } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: MAX_OPEN_CHANNELS,
+    });
+    return rows.map(({ id, name, topic, _count }) => ({
+      id,
+      // Never null: `channels_named_shape` gives every public channel a name.
+      name: name!,
+      topic,
+      memberCount: _count.members,
+    }));
+  }
+
+  /** Join a public channel, and tell whoever has it open. */
+  async join(channelId: string, userId: string): Promise<ChannelView> {
+    await joinChannel(this.repository, { channelId, userId }).catch(ignoreAlreadyIn);
+    this.redis.broadcast.memberChanged(channelId, await this.membersOf(channelId), [userId]);
+    return this.view(channelId, userId);
+  }
+
   /**
    * Open the DM with somebody, creating it only if it does not exist.
    *
@@ -185,7 +232,12 @@ export class ChannelsService {
    * a race that loses exactly when it matters.
    */
   async openDirect(userId: string, otherUserId: string): Promise<ChannelView> {
-    const result = await openDm(this.repository, userId, otherUserId, DM_CLASSIFIER);
+    if (userId === otherUserId) {
+      throw new MessagingError('INVALID', 'A direct message needs somebody else in it.');
+    }
+    const result = await openDm(this.repository, userId, otherUserId, DM_CLASSIFIER).catch(
+      refuseUnknownPerson,
+    );
 
     if (!result.existing) {
       // Both sides get the new row in their sidebar. The other person is not in
@@ -250,7 +302,9 @@ export class ChannelsService {
 
   /** Add somebody to a channel, and tell both the room and the new member. */
   async addMember(channelId: string, actorId: string, userId: string): Promise<Member[]> {
-    await addMember(this.repository, { channelId, actorId, userId, role: 'MEMBER' });
+    await addMember(this.repository, { channelId, actorId, userId, role: 'MEMBER' })
+      .catch(ignoreAlreadyIn)
+      .catch(refuseUnknownPerson);
 
     const members = await this.membersOf(channelId);
     this.redis.broadcast.memberChanged(channelId, members, [userId]);

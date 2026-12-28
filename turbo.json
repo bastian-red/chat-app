@@ -99,6 +99,15 @@
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
+    // Its build writes the generated client again, and reading it halfway fails with
+    // "Cannot find module". Both of these read it, so they wait.
+    "@chat/db#test": {
+      "dependsOn": ["^build", "build"],
+      "outputs": ["coverage/**"]
+    },
+    "@chat/db#typecheck": {
+      "dependsOn": ["^build", "build"]
+    },
     "test:integration": {
       "dependsOn": ["^build"],
       "cache": false

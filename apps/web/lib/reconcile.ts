@@ -32,11 +32,15 @@
  */
 import type { Message } from '@chat/shared';
 
+import type { UploadedFile } from './upload';
+
 /** A line the server has not confirmed yet. */
 export interface PendingMessage {
   kind: 'pending';
   clientMessageId: string;
   body: string;
+  /** Files already uploaded, which the send hands over by id. */
+  files?: readonly UploadedFile[];
   authorId: string;
   authorName: string;
   /** When the client rendered it, for the relative timestamp until the ack lands. */
